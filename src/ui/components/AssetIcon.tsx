@@ -18,10 +18,10 @@ export function AssetIcon({
   size = 24,
   localSprites,
 }: AssetIconProps) {
-  const [failed, setFailed] = useState(false);
+  const [failedUrl, setFailedUrl] = useState<string>();
   const url = resolveSpriteUrl(kind, spritePath, localSprites, fallbackId);
 
-  if (!url || failed) {
+  if (!url || failedUrl === url) {
     return (
       <span
         aria-hidden="true"
@@ -53,7 +53,7 @@ export function AssetIcon({
       loading="lazy"
       decoding="async"
       referrerPolicy="no-referrer"
-      onError={() => setFailed(true)}
+      onError={() => setFailedUrl(url)}
       style={{
         width: size,
         height: size,

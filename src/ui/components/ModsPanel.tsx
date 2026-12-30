@@ -1,3 +1,4 @@
+import { ArrowUp, ArrowDown, X } from 'lucide-react';
 import { useState } from 'react';
 import type { ModSettingType, ModSettingValue, NoitaSave } from '../../core';
 
@@ -62,22 +63,29 @@ export function ModsPanel({ save, onMutate }: ModsPanelProps) {
   };
 
   const filteredSettings = (save.modSettings?.entries ?? []).filter(
-    (e) => !q || e.key.toLowerCase().includes(q) || String(e.value ?? '').toLowerCase().includes(q),
+    (e) =>
+      !q ||
+      e.key.toLowerCase().includes(q) ||
+      String(e.value ?? '')
+        .toLowerCase()
+        .includes(q),
   );
 
   return (
     <div>
       <div className="card">
-        <h3>Mod Load Order (`mod_config.xml` — {save.modConfig.length} mods)</h3>
+        <h3>
+          Load order <small>{save.modConfig.length} mods</small>
+        </h3>
         {save.modConfig.length === 0 ? (
-          <p className="muted">No `mod_config.xml` entries found.</p>
+          <p className="muted">No mods in this save.</p>
         ) : (
-          <div className="table-wrap" style={{ marginBottom: 12 }}>
+          <div className="table-wrap adaptive" style={{ marginBottom: 12 }}>
             <table>
               <thead>
                 <tr>
                   <th>Enabled</th>
-                  <th>Mod Name</th>
+                  <th>Mod name</th>
                   <th>Workshop ID</th>
                   <th>Order</th>
                   <th />
@@ -86,9 +94,10 @@ export function ModsPanel({ save, onMutate }: ModsPanelProps) {
               <tbody>
                 {save.modConfig.map((m, idx) => (
                   <tr key={`${m.name}-${idx}`}>
-                    <td>
+                    <td data-label="Enabled">
                       <input
                         type="checkbox"
+                        aria-label={`Enable ${m.name}`}
                         checked={m.enabled}
                         onChange={(e) =>
                           onMutate((prev) => ({
@@ -100,25 +109,29 @@ export function ModsPanel({ save, onMutate }: ModsPanelProps) {
                         }
                       />
                     </td>
-                    <td className="mono">{m.name}</td>
-                    <td className="mono muted">{m.workshopItemId}</td>
+                    <td className="mono mod-name">{m.name}</td>
+                    <td data-label="Workshop ID" className="mono muted">
+                      {m.workshopItemId}
+                    </td>
                     <td>
-                      <div className="row" style={{ gap: 4 }}>
+                      <div className="row order">
                         <button
                           type="button"
                           disabled={idx === 0}
                           onClick={() => moveMod(idx, -1)}
-                          style={{ padding: '2px 7px' }}
+                          className="icon"
+                          aria-label={`Move ${m.name} up`}
                         >
-                          ↑
+                          <ArrowUp />
                         </button>
                         <button
                           type="button"
                           disabled={idx === save.modConfig.length - 1}
                           onClick={() => moveMod(idx, 1)}
-                          style={{ padding: '2px 7px' }}
+                          className="icon"
+                          aria-label={`Move ${m.name} down`}
                         >
-                          ↓
+                          <ArrowDown />
                         </button>
                       </div>
                     </td>
@@ -142,10 +155,10 @@ export function ModsPanel({ save, onMutate }: ModsPanelProps) {
             </table>
           </div>
         )}
-        <div className="row">
+        <div className="row add-row">
           <input
             type="text"
-            placeholder="Add mod ID..."
+            placeholder="Mod ID"
             value={newModName}
             onChange={(e) => setNewModName(e.target.value)}
           />
@@ -164,33 +177,32 @@ export function ModsPanel({ save, onMutate }: ModsPanelProps) {
               setNewModName('');
             }}
           >
-            + Add Mod
+            + Add mod
           </button>
         </div>
       </div>
 
       <div className="card">
         <div className="row-between" style={{ marginBottom: 10 }}>
-          <div>
-            <h3 style={{ marginBottom: 2 }}>
-              Binary Mod Settings (`mod_settings.bin` — {save.modSettings?.entries.length ?? 0} keys)
-            </h3>
-            <span className="muted" style={{ fontSize: '0.8rem' }}>
-              Native FastLZ + binary parser &amp; re-encoder (preserved across 2-PC merges!)
-            </span>
-          </div>
+          <h3>
+            Mod settings{' '}
+            <small>
+              {save.modSettings?.entries.length ?? 0}{' '}
+              {save.modSettings?.entries.length === 1 ? 'key' : 'keys'}
+            </small>
+          </h3>
           <input
             type="search"
-            placeholder="Filter mod settings..."
+            placeholder="Filter mod settings"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
         </div>
 
         {filteredSettings.length === 0 ? (
-          <p className="muted">No matching `mod_settings.bin` entries.</p>
+          <p className="muted">No matching settings.</p>
         ) : (
-          <div className="table-wrap" style={{ marginBottom: 12 }}>
+          <div className="table-wrap adaptive" style={{ marginBottom: 12 }}>
             <table>
               <thead>
                 <tr>
@@ -215,11 +227,12 @@ export function ModsPanel({ save, onMutate }: ModsPanelProps) {
                               : 'none'}
                       </span>
                     </td>
-                    <td>
+                    <td className="mod-value">
                       {e.valueType === 1 ? (
                         <input
                           type="checkbox"
                           checked={Boolean(e.value)}
+                          aria-label={e.key}
                           onChange={(ev) => updateModSetting(e.key, ev.target.checked)}
                         />
                       ) : e.valueType === 2 ? (
@@ -227,14 +240,15 @@ export function ModsPanel({ save, onMutate }: ModsPanelProps) {
                           type="number"
                           step="any"
                           value={typeof e.value === 'number' ? e.value : 0}
+                          aria-label={e.key}
                           onChange={(ev) => updateModSetting(e.key, Number(ev.target.value) || 0)}
                         />
                       ) : (
                         <input
                           type="text"
                           value={String(e.value ?? '')}
+                          aria-label={e.key}
                           onChange={(ev) => updateModSetting(e.key, ev.target.value)}
-                          style={{ width: '100%', minWidth: 220 }}
                         />
                       )}
                     </td>
@@ -242,9 +256,10 @@ export function ModsPanel({ save, onMutate }: ModsPanelProps) {
                       <button
                         type="button"
                         className="danger"
+                        aria-label={`Delete ${e.key}`}
                         onClick={() => deleteModSetting(e.key)}
                       >
-                        ×
+                        <X />
                       </button>
                     </td>
                   </tr>
@@ -254,15 +269,15 @@ export function ModsPanel({ save, onMutate }: ModsPanelProps) {
           </div>
         )}
 
-        <div className="row">
+        <div className="row add-row">
           <input
             type="text"
             placeholder="mod_id.setting_key"
             value={newSettingKey}
             onChange={(e) => setNewSettingKey(e.target.value)}
-            style={{ minWidth: 220 }}
           />
           <select
+            aria-label="New setting type"
             value={newSettingType}
             onChange={(e) => setNewSettingType(Number(e.target.value) as ModSettingType)}
           >
@@ -272,7 +287,7 @@ export function ModsPanel({ save, onMutate }: ModsPanelProps) {
           </select>
           <input
             type="text"
-            placeholder="value"
+            placeholder="Value"
             value={newSettingVal}
             onChange={(e) => setNewSettingVal(e.target.value)}
           />
@@ -311,15 +326,20 @@ export function ModsPanel({ save, onMutate }: ModsPanelProps) {
               setNewSettingVal('');
             }}
           >
-            + Add Setting
+            {save.modSettings?.entries.some((entry) => entry.key === newSettingKey.trim())
+              ? 'Update setting'
+              : '+ Add setting'}
           </button>
         </div>
       </div>
 
       {save.sharedConfigXml !== null && (
         <div className="card">
-          <h3>Shared Game Config (`save_shared/config.xml`)</h3>
+          <h3>
+            Shared configuration <code>save_shared/config.xml</code>
+          </h3>
           <textarea
+            aria-label="Shared game configuration"
             className="code-editor"
             value={save.sharedConfigXml}
             onChange={(e) => onMutate((prev) => ({ ...prev, sharedConfigXml: e.target.value }))}

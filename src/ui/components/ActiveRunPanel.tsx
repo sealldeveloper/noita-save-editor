@@ -1,10 +1,10 @@
-import { useMemo, useState } from 'react';
+import { CatalogPicker } from './CatalogPicker';
+import { useState } from 'react';
 import {
   CATALOG,
   createNewWand,
   getMaterialDisplayName,
   getSpellDisplayName,
-  isVisibleUnderSpoilerMode,
   type LocalSpritePack,
   type NoitaSave,
   type PlayerData,
@@ -14,7 +14,6 @@ import { WandEditorCard } from './WandEditorCard';
 
 interface ActiveRunPanelProps {
   save: NoitaSave;
-  spoilerSafe: boolean;
   localSprites: LocalSpritePack | null;
   onMutate: (updater: (prev: NoitaSave) => NoitaSave) => void;
 }
@@ -29,8 +28,10 @@ const TELEPORT_PRESETS: Array<{ label: string; x: number; y: number }> = [
   { label: 'Holy Mountain 6 (Temple of the Art)', x: -670, y: 10625 },
 ];
 
-export function ActiveRunPanel({ save, spoilerSafe, localSprites, onMutate }: ActiveRunPanelProps) {
-  const [subTab, setSubTab] = useState<'player' | 'wands' | 'flasks' | 'world' | 'session'>('player');
+export function ActiveRunPanel({ save, localSprites, onMutate }: ActiveRunPanelProps) {
+  const [subTab, setSubTab] = useState<'player' | 'wands' | 'flasks' | 'world' | 'session'>(
+    save.activeRun.player ? 'player' : save.activeRun.worldState ? 'world' : 'session',
+  );
   const [newInvSpell, setNewInvSpell] = useState('LIGHT_BULLET');
   const [newShiftFrom, setNewShiftFrom] = useState('water');
   const [newShiftTo, setNewShiftTo] = useState('gold');
@@ -39,19 +40,6 @@ export function ActiveRunPanel({ save, spoilerSafe, localSprites, onMutate }: Ac
   const [newLuaVal, setNewLuaVal] = useState('');
   const [flaskMatAdd, setFlaskMatAdd] = useState('water');
   const [flaskAmtAdd, setFlaskAmtAdd] = useState(500);
-
-  const discoveredFlags = useMemo(() => new Set(save.persistent.flags), [save.persistent.flags]);
-  const availableSpells = useMemo(
-    () =>
-      CATALOG.spells.filter((s) =>
-        isVisibleUnderSpoilerMode(
-          spoilerSafe,
-          s.spoilerLevel,
-          discoveredFlags.has(s.flag) || (s.requiresFlag ? discoveredFlags.has(s.requiresFlag) : false),
-        ),
-      ),
-    [spoilerSafe, discoveredFlags],
-  );
 
   const player = save.activeRun.player;
   const ws = save.activeRun.worldState;
@@ -77,92 +65,75 @@ export function ActiveRunPanel({ save, spoilerSafe, localSprites, onMutate }: Ac
     });
   };
 
-  if (!player && !ws && !sn) {
+  if (!player && !ws && !sn && !save.activeRun.worldFilesCount) {
     return (
-      <div className="card">
-        <h2>No Active Run Found</h2>
-        <p className="muted">
-          This save does not currently have an in-progress run (`player.xml` / `world_state.xml`).
-          Start a run in Noita and Save &amp; Quit if you want to edit live player HP, gold, wands,
-          flasks, or world state.
-        </p>
+      <div className="empty">
+        <h2>No active run</h2>
+        <p>Start a run in Noita and choose Save &amp; Quit to edit your player and world here.</p>
       </div>
     );
   }
-
   return (
     <div>
-      <div className="subtabs">
-        <button
-          type="button"
-          className={subTab === 'player' ? 'active' : ''}
-          onClick={() => setSubTab('player')}
-        >
-          Player &amp; Resistances
-        </button>
-        <button
-          type="button"
-          className={subTab === 'wands' ? 'active' : ''}
-          onClick={() => setSubTab('wands')}
-        >
-          Wands &amp; Spells ({player?.wands.length ?? 0})
-        </button>
-        <button
-          type="button"
-          className={subTab === 'flasks' ? 'active' : ''}
-          onClick={() => setSubTab('flasks')}
-        >
-          Flasks &amp; Pouches ({player?.flasks.length ?? 0})
-        </button>
-        <button
-          type="button"
-          className={subTab === 'world' ? 'active' : ''}
-          onClick={() => setSubTab('world')}
-        >
-          World State &amp; Fungal Shifts
-        </button>
-        <button
-          type="button"
-          className={subTab === 'session' ? 'active' : ''}
-          onClick={() => setSubTab('session')}
-        >
-          Session / NG+ &amp; Terrain
-        </button>
-      </div>
-
+      <nav className="subtabs" aria-label="Run sections">
+        {(
+          [
+            ['player', 'Player', player],
+            ['wands', 'Wands', player],
+            ['flasks', 'Flasks', player],
+            ['world', 'World', ws],
+            ['session', 'Session', true],
+          ] as const
+        ).map(
+          ([key, name, available]) =>
+            available && (
+              <button
+                key={key}
+                aria-current={key === subTab ? 'page' : undefined}
+                onClick={() => setSubTab(key)}
+              >
+                {name}
+              </button>
+            ),
+        )}
+      </nav>
       {subTab === 'player' && player && (
         <>
           <div className="card">
-            <h3>Vitals, Gold &amp; Position</h3>
+            <h3>Health, gold &amp; position</h3>
             <div className="grid-4" style={{ marginBottom: 14 }}>
-              <div className="field">
-                <label>Current HP (1/25 scaled automatically)</label>
+              <label className="field">
+                <span>Health</span>
                 <input
                   type="number"
                   step="5"
                   value={player.hp}
                   onChange={(e) => updatePlayer((p) => ({ ...p, hp: Number(e.target.value) || 0 }))}
                 />
-              </div>
-              <div className="field">
-                <label>Max HP</label>
+              </label>
+              <label className="field">
+                <span>Max health</span>
                 <input
                   type="number"
                   step="25"
                   value={player.maxHp}
-                  onChange={(e) => updatePlayer((p) => ({ ...p, maxHp: Number(e.target.value) || 1 }))}
+                  onChange={(e) =>
+                    updatePlayer((p) => ({ ...p, maxHp: Number(e.target.value) || 1 }))
+                  }
                 />
-              </div>
-              <div className="field">
-                <label>Gold</label>
+              </label>
+              <label className="field">
+                <span>Gold</span>
                 <input
                   type="number"
                   value={player.gold}
-                  onChange={(e) => updatePlayer((p) => ({ ...p, gold: Number(e.target.value) || 0 }))}
+                  onChange={(e) =>
+                    updatePlayer((p) => ({ ...p, gold: Number(e.target.value) || 0 }))
+                  }
                 />
-              </div>
-              <div className="field">
-                <label>Infinite Gold Flag</label>
+              </label>
+              <label className="field">
+                <span>Infinite gold</span>
                 <select
                   value={player.hasReachedInfiniteGold ? '1' : '0'}
                   onChange={(e) =>
@@ -172,27 +143,27 @@ export function ActiveRunPanel({ save, spoilerSafe, localSprites, onMutate }: Ac
                   <option value="0">No</option>
                   <option value="1">Yes (∞)</option>
                 </select>
-              </div>
-              <div className="field">
-                <label>Position X</label>
+              </label>
+              <label className="field">
+                <span>Position X</span>
                 <input
                   type="number"
                   step="10"
                   value={player.x}
                   onChange={(e) => updatePlayer((p) => ({ ...p, x: Number(e.target.value) || 0 }))}
                 />
-              </div>
-              <div className="field">
-                <label>Position Y</label>
+              </label>
+              <label className="field">
+                <span>Position Y</span>
                 <input
                   type="number"
                   step="10"
                   value={player.y}
                   onChange={(e) => updatePlayer((p) => ({ ...p, y: Number(e.target.value) || 0 }))}
                 />
-              </div>
-              <div className="field">
-                <label>Air in Lungs</label>
+              </label>
+              <label className="field">
+                <span>Air</span>
                 <input
                   type="number"
                   step="0.5"
@@ -201,9 +172,9 @@ export function ActiveRunPanel({ save, spoilerSafe, localSprites, onMutate }: Ac
                     updatePlayer((p) => ({ ...p, airInLungs: Number(e.target.value) || 0 }))
                   }
                 />
-              </div>
-              <div className="field">
-                <label>Max Air in Lungs</label>
+              </label>
+              <label className="field">
+                <span>Max air</span>
                 <input
                   type="number"
                   step="0.5"
@@ -212,19 +183,18 @@ export function ActiveRunPanel({ save, spoilerSafe, localSprites, onMutate }: Ac
                     updatePlayer((p) => ({ ...p, airInLungsMax: Number(e.target.value) || 1 }))
                   }
                 />
-              </div>
+              </label>
             </div>
 
             <div className="row">
-              <button
-                type="button"
-                onClick={() => updatePlayer((p) => ({ ...p, hp: p.maxHp }))}
-              >
-                Full Heal
+              <button type="button" onClick={() => updatePlayer((p) => ({ ...p, hp: p.maxHp }))}>
+                Full heal
               </button>
               <select
+                aria-label="Move player to"
                 defaultValue=""
                 onChange={(e) => {
+                  if (!e.target.value) return;
                   const preset = TELEPORT_PRESETS[Number(e.target.value)];
                   if (preset) {
                     updatePlayer((p) => ({ ...p, x: preset.x, y: preset.y }));
@@ -232,7 +202,7 @@ export function ActiveRunPanel({ save, spoilerSafe, localSprites, onMutate }: Ac
                   e.target.value = '';
                 }}
               >
-                <option value="">Teleport to preset...</option>
+                <option value="">Move player to…</option>
                 {TELEPORT_PRESETS.map((tp, idx) => (
                   <option key={tp.label} value={idx}>
                     {tp.label} ({tp.x}, {tp.y})
@@ -243,13 +213,14 @@ export function ActiveRunPanel({ save, spoilerSafe, localSprites, onMutate }: Ac
           </div>
 
           <div className="card">
-            <h3>Damage Multipliers (0 = Immune, 1 = Normal)</h3>
+            <h3>Damage multipliers</h3>
+            <p className="description">Set a value to 0 for immunity or 1 for normal damage.</p>
             <div className="grid-4">
               {Object.entries(player.damageMultipliers)
                 .sort(([a], [b]) => a.localeCompare(b))
                 .map(([key, val]) => (
-                  <div key={key} className="field">
-                    <label>{key}</label>
+                  <label key={key} className="field">
+                    <span>{key.replaceAll('_', ' ')}</span>
                     <input
                       type="number"
                       step="0.1"
@@ -264,7 +235,7 @@ export function ActiveRunPanel({ save, spoilerSafe, localSprites, onMutate }: Ac
                         }))
                       }
                     />
-                  </div>
+                  </label>
                 ))}
             </div>
           </div>
@@ -274,10 +245,9 @@ export function ActiveRunPanel({ save, spoilerSafe, localSprites, onMutate }: Ac
       {subTab === 'wands' && player && (
         <div>
           <div className="row-between" style={{ marginBottom: 12 }}>
-            <h3 style={{ margin: 0 }}>Equipped Wands ({player.wands.length})</h3>
+            <h3 style={{ margin: 0 }}>Equipped wands ({player.wands.length})</h3>
             <button
               type="button"
-              className="primary"
               onClick={() =>
                 updatePlayer((p) => ({
                   ...p,
@@ -285,7 +255,7 @@ export function ActiveRunPanel({ save, spoilerSafe, localSprites, onMutate }: Ac
                 }))
               }
             >
-              + Add New Wand
+              + Add wand
             </button>
           </div>
 
@@ -293,8 +263,6 @@ export function ActiveRunPanel({ save, spoilerSafe, localSprites, onMutate }: Ac
             <WandEditorCard
               key={wand.id}
               wand={wand}
-              spoilerSafe={spoilerSafe}
-              discoveredFlags={discoveredFlags}
               localSprites={localSprites}
               onChange={(next) =>
                 updatePlayer((p) => ({
@@ -326,10 +294,10 @@ export function ActiveRunPanel({ save, spoilerSafe, localSprites, onMutate }: Ac
           ))}
 
           <div className="card">
-            <h3>Inventory Spells ({player.inventorySpells.length})</h3>
+            <h3>Inventory spells ({player.inventorySpells.length})</h3>
             <div className="row" style={{ marginBottom: 10 }}>
               {player.inventorySpells.length === 0 && (
-                <span className="muted">No spells stored in inventory_full.</span>
+                <span className="muted">No loose spells in your inventory.</span>
               )}
               {player.inventorySpells.map((sp, idx) => (
                 <span key={`${sp.actionId}-${idx}`} className="spell-pill">
@@ -340,6 +308,7 @@ export function ActiveRunPanel({ save, spoilerSafe, localSprites, onMutate }: Ac
                   <button
                     type="button"
                     className="danger"
+                    aria-label="Remove"
                     onClick={() =>
                       updatePlayer((p) => ({
                         ...p,
@@ -354,17 +323,13 @@ export function ActiveRunPanel({ save, spoilerSafe, localSprites, onMutate }: Ac
               ))}
             </div>
             <div className="row">
-              <select
+              <CatalogPicker
+                kind="spell"
+                label="Inventory spell"
                 value={newInvSpell}
-                onChange={(e) => setNewInvSpell(e.target.value)}
-                style={{ minWidth: 240 }}
-              >
-                {availableSpells.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name} ({s.id})
-                  </option>
-                ))}
-              </select>
+                onChange={setNewInvSpell}
+                localSprites={localSprites}
+              />
               <button
                 type="button"
                 onClick={() => {
@@ -383,7 +348,7 @@ export function ActiveRunPanel({ save, spoilerSafe, localSprites, onMutate }: Ac
                   }));
                 }}
               >
-                + Add Inventory Spell
+                + Add inventory spell
               </button>
             </div>
           </div>
@@ -419,6 +384,7 @@ export function ActiveRunPanel({ save, spoilerSafe, localSprites, onMutate }: Ac
                         <input
                           type="number"
                           min={0}
+                          aria-label={getMaterialDisplayName(mat)}
                           value={amt}
                           style={{ width: 84 }}
                           onChange={(e) => {
@@ -438,6 +404,7 @@ export function ActiveRunPanel({ save, spoilerSafe, localSprites, onMutate }: Ac
                         <button
                           type="button"
                           className="danger"
+                          aria-label="Remove"
                           onClick={() =>
                             updatePlayer((p) => ({
                               ...p,
@@ -457,20 +424,17 @@ export function ActiveRunPanel({ save, spoilerSafe, localSprites, onMutate }: Ac
                   ))}
                 </div>
                 <div className="row">
-                  <select
+                  <CatalogPicker
+                    kind="material"
+                    label="Flask material"
                     value={flaskMatAdd}
-                    onChange={(e) => setFlaskMatAdd(e.target.value)}
-                    style={{ minWidth: 220 }}
-                  >
-                    {CATALOG.materials.map((m) => (
-                      <option key={m.id} value={m.id}>
-                        {m.name} ({m.id})
-                      </option>
-                    ))}
-                  </select>
+                    onChange={setFlaskMatAdd}
+                    localSprites={localSprites}
+                  />
                   <input
                     type="number"
                     min={1}
+                    aria-label="Amount to add"
                     value={flaskAmtAdd}
                     onChange={(e) => setFlaskAmtAdd(Number(e.target.value) || 100)}
                     style={{ width: 100 }}
@@ -494,7 +458,7 @@ export function ActiveRunPanel({ save, spoilerSafe, localSprites, onMutate }: Ac
                       }))
                     }
                   >
-                    + Add Material
+                    + Add material
                   </button>
                 </div>
               </div>
@@ -506,19 +470,21 @@ export function ActiveRunPanel({ save, spoilerSafe, localSprites, onMutate }: Ac
       {subTab === 'world' && ws && (
         <div>
           <div className="card">
-            <h3>Environment &amp; Time</h3>
+            <h3>Environment</h3>
             <div className="grid-4">
-              <div className="field">
-                <label>Time of Day (0..1)</label>
+              <label className="field">
+                <span>Time of day (0–1)</span>
                 <input
                   type="number"
                   step="0.05"
                   value={ws.time}
-                  onChange={(e) => updateWorldState((w) => ({ ...w, time: Number(e.target.value) || 0 }))}
+                  onChange={(e) =>
+                    updateWorldState((w) => ({ ...w, time: Number(e.target.value) || 0 }))
+                  }
                 />
-              </div>
-              <div className="field">
-                <label>Day Count</label>
+              </label>
+              <label className="field">
+                <span>Days</span>
                 <input
                   type="number"
                   value={ws.dayCount}
@@ -526,30 +492,34 @@ export function ActiveRunPanel({ save, spoilerSafe, localSprites, onMutate }: Ac
                     updateWorldState((w) => ({ ...w, dayCount: Number(e.target.value) || 0 }))
                   }
                 />
-              </div>
-              <div className="field">
-                <label>Rain (0..1)</label>
+              </label>
+              <label className="field">
+                <span>Rain (0–1)</span>
                 <input
                   type="number"
                   step="0.1"
                   value={ws.rain}
-                  onChange={(e) => updateWorldState((w) => ({ ...w, rain: Number(e.target.value) || 0 }))}
+                  onChange={(e) =>
+                    updateWorldState((w) => ({ ...w, rain: Number(e.target.value) || 0 }))
+                  }
                 />
-              </div>
-              <div className="field">
-                <label>Fog (0..1)</label>
+              </label>
+              <label className="field">
+                <span>Fog (0–1)</span>
                 <input
                   type="number"
                   step="0.1"
                   value={ws.fog}
-                  onChange={(e) => updateWorldState((w) => ({ ...w, fog: Number(e.target.value) || 0 }))}
+                  onChange={(e) =>
+                    updateWorldState((w) => ({ ...w, fog: Number(e.target.value) || 0 }))
+                  }
                 />
-              </div>
+              </label>
             </div>
           </div>
 
           <div className="card">
-            <h3>Fungal Shifts ({ws.changedMaterials.length})</h3>
+            <h3>Fungal shifts ({ws.changedMaterials.length})</h3>
             {ws.changedMaterials.length === 0 ? (
               <p className="muted">No fungal material transformations active in this run.</p>
             ) : (
@@ -558,8 +528,8 @@ export function ActiveRunPanel({ save, spoilerSafe, localSprites, onMutate }: Ac
                   <thead>
                     <tr>
                       <th>#</th>
-                      <th>From Material</th>
-                      <th>To Material</th>
+                      <th>From</th>
+                      <th>To</th>
                       <th />
                     </tr>
                   </thead>
@@ -579,6 +549,7 @@ export function ActiveRunPanel({ save, spoilerSafe, localSprites, onMutate }: Ac
                           <button
                             type="button"
                             className="danger"
+                            aria-label="Remove"
                             onClick={() =>
                               updateWorldState((w) => ({
                                 ...w,
@@ -595,39 +566,42 @@ export function ActiveRunPanel({ save, spoilerSafe, localSprites, onMutate }: Ac
                 </table>
               </div>
             )}
-            <div className="row">
-              <select value={newShiftFrom} onChange={(e) => setNewShiftFrom(e.target.value)}>
-                {CATALOG.materials.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    From: {m.name} ({m.id})
-                  </option>
-                ))}
-              </select>
-              <span>→</span>
-              <select value={newShiftTo} onChange={(e) => setNewShiftTo(e.target.value)}>
-                {CATALOG.materials.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    To: {m.name} ({m.id})
-                  </option>
-                ))}
-              </select>
+            <div className="row shift">
+              <CatalogPicker
+                kind="material"
+                label="Original material"
+                value={newShiftFrom}
+                onChange={setNewShiftFrom}
+                localSprites={localSprites}
+              />
+              <span aria-hidden="true">→</span>
+              <CatalogPicker
+                kind="material"
+                label="Replacement material"
+                value={newShiftTo}
+                onChange={setNewShiftTo}
+                localSprites={localSprites}
+              />
               <button
                 type="button"
                 onClick={() =>
                   updateWorldState((w) => ({
                     ...w,
-                    changedMaterials: [...w.changedMaterials, { from: newShiftFrom, to: newShiftTo }],
+                    changedMaterials: [
+                      ...w.changedMaterials,
+                      { from: newShiftFrom, to: newShiftTo },
+                    ],
                   }))
                 }
               >
-                + Add Shift
+                + Add shift
               </button>
             </div>
           </div>
 
           <div className="grid-2">
             <div className="card">
-              <h3>Run Flags ({ws.flags.length})</h3>
+              <h3>Run flags ({ws.flags.length})</h3>
               <div className="row" style={{ marginBottom: 10 }}>
                 {ws.flags.map((fl) => (
                   <span key={fl} className="spell-pill mono">
@@ -670,7 +644,7 @@ export function ActiveRunPanel({ save, spoilerSafe, localSprites, onMutate }: Ac
             </div>
 
             <div className="card">
-              <h3>Lua Globals ({Object.keys(ws.luaGlobals).length})</h3>
+              <h3>Lua globals ({Object.keys(ws.luaGlobals).length})</h3>
               <div className="table-wrap" style={{ maxHeight: 260, marginBottom: 10 }}>
                 <table>
                   <thead>
@@ -689,6 +663,7 @@ export function ActiveRunPanel({ save, spoilerSafe, localSprites, onMutate }: Ac
                           <td>
                             <input
                               type="text"
+                              aria-label={k}
                               value={v}
                               onChange={(e) =>
                                 updateWorldState((w) => ({
@@ -702,6 +677,7 @@ export function ActiveRunPanel({ save, spoilerSafe, localSprites, onMutate }: Ac
                             <button
                               type="button"
                               className="danger"
+                              aria-label="Remove"
                               onClick={() =>
                                 updateWorldState((w) => {
                                   const next = { ...w.luaGlobals };
@@ -755,13 +731,13 @@ export function ActiveRunPanel({ save, spoilerSafe, localSprites, onMutate }: Ac
       {subTab === 'session' && (
         <div>
           <div className="card">
-            <h3>Terrain Chunks (`world/`)</h3>
+            <h3>Terrain</h3>
             <p className="muted" style={{ marginTop: 0 }}>
-              Loaded terrain files: <strong>{save.activeRun.worldFilesCount}</strong> (
-              {(save.activeRun.worldBytes / 1024 / 1024).toFixed(2)} MB). Clearing `world/` on export
+              <strong>{save.activeRun.worldFilesCount}</strong> world files (
+              {(save.activeRun.worldBytes / 1024 / 1024).toFixed(2)} MB). Clearing terrain
               regenerates the map while keeping your player, wands, and perks.
             </p>
-            <label className="row">
+            <label className="row terrain">
               <input
                 type="checkbox"
                 checked={save.activeRun.clearWorldOnExport}
@@ -772,17 +748,17 @@ export function ActiveRunPanel({ save, spoilerSafe, localSprites, onMutate }: Ac
                   }))
                 }
               />
-              Clear `world/` terrain chunks on export (force world regeneration)
+              Clear terrain on export
             </label>
           </div>
 
           {sn && (
             <div className="card">
-              <h3>Session Numbers (`session_numbers.salakieli`)</h3>
+              <h3>Session &amp; New Game+</h3>
               <div className="grid-3">
                 {Object.entries(sn.attrs).map(([k, v]) => (
-                  <div key={k} className="field">
-                    <label className="mono">{k}</label>
+                  <label key={k} className="field">
+                    <span className="mono">{k}</span>
                     <input
                       type="text"
                       value={v}
@@ -806,7 +782,7 @@ export function ActiveRunPanel({ save, spoilerSafe, localSprites, onMutate }: Ac
                         )
                       }
                     />
-                  </div>
+                  </label>
                 ))}
               </div>
             </div>

@@ -1,5 +1,7 @@
 # Noita Save Editor & 2-PC Save Merger
 
+> this is written entirely by AI, i just dislike noitas save management esp with entangled worlds and how it handles progress can be veyr buggy, this is a fix for that to allow me to repair my save, as well as what might include corrupt game save fixes and save progress merging in the future.
+
 A comprehensive, 100% client-side web application for editing **Noita** (`save00`) saves and merging progress across two computers (e.g., Desktop + Laptop / Steam Deck) without relying on Steam Cloud.
 
 **Live site:** `https://sealldeveloper.github.io/noita-save-editor/`
@@ -11,8 +13,7 @@ All parsing, encryption/decryption, compression, editing, merging, and ZIP/folde
 ### Comprehensive Save Editor
 - **Native `.salakieli` AES-128-CTR support**: Decrypts and re-encrypts `stats/_stats.salakieli`, `stats/_streaks.salakieli`, `session_numbers.salakieli`, `magic_numbers.salakieli`, `player.salakieli`, and `world_state.salakieli` directly in the browser using Web Crypto API.
 - **Native `mod_settings.bin` FastLZ + binary support**: Decompresses, parses, edits, merges, and re-compresses Noita's binary mod settings file (`bool`, `number`, `string`).
-- **Complete official game catalog & sprites**: Built-in catalog of all **483** spells, **152** perks, **412** enemies (including all **185** Progress-screen enemies), **466** materials, **136+** persistent unlock/milestone/secret flags, and **34+** orb slots (Main + Parallel Worlds + custom NG+ IDs), with automatic Noita Wiki icon loading and optional client-side `data.wak` local sprite extraction.
-- **Spoiler-Safe Mode (ON by default)**: Automatically hides undiscovered secret flags, unlockable spells, special perks, secret/boss enemies, and hidden orb slots until you explicitly turn it off.
+- **Complete official game catalog & sprites**: Built-in catalog with **483** spell entries (**482** unique IDs), **152** perk entries (**150** unique IDs), **412** enemies (including all **185** Progress-screen enemies), **466** materials, **136+** persistent unlock/milestone/secret flags, and **34+** orb slots (Main + Parallel Worlds + custom NG+ IDs), with automatic Noita Wiki icon loading and optional client-side `data.wak` local sprite extraction.
 - **Active Run Editor**: Edit HP / Max HP (auto-converted from Noita's `1/25` internal scale), gold / infinite gold, coordinates + teleport presets, damage multipliers, equipped wands (stats, shuffle, always-casts, spells, charges), inventory spells, flasks/pouches, fungal shifts, run flags, Lua globals, session/NG+ numbers, and optional terrain (`world/`) clearing.
 - **Stats, Bones & Sessions**: Edit global/highest/prev-best/session lifetime stats, streaks, per-enemy kill/death tables, daily run lock, run history (`stats/sessions/`), and ghost wands (`persistent/bones_new/`).
 - **Lossless passthrough**: Untouched binary files, terrain chunks (`world/*`), and unknown files are preserved byte-for-byte on export.
@@ -43,7 +44,7 @@ src/
     fastlz.ts              <-- FastLZ level 1/2 decompressor & level 1 compressor
     modSettings.ts         <-- mod_settings.bin binary parser & serializer
     xml.ts                 <-- Dependency-free XML parser & serializer
-    catalog.ts             <-- Typed game catalog + spoiler-safe filter helpers
+    catalog.ts             <-- Typed game catalog
     assets.ts              <-- Noita Wiki icon resolver + optional local browser data.wak sprite extractor
     parsers/
       persistent.ts        <-- Wands, spells, bones_new XML
@@ -60,7 +61,11 @@ src/
   ui/                      <-- ALL UI PRESENTATION LIVES HERE (safe to redesign freely!)
     App.tsx                <-- Main shell & layout
     styles.css             <-- Theme & styles
+    catalogItems.ts        <-- Unique selectable spell and perk IDs
     components/
+      Artwork.tsx
+      CatalogPicker.tsx
+      ExportActions.tsx
       DropZone.tsx
       AssetIcon.tsx
       OverviewPanel.tsx

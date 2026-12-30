@@ -1,164 +1,185 @@
 import { useRef, useState } from 'react';
+import { ArrowRight, Check, Copy, FileArchive, FolderOpen, Monitor } from 'lucide-react';
+import { Landscape, SaveBook } from './Artwork';
+import type { NoitaWorkspaceController } from '../../state/useNoitaWorkspace';
 
-interface DropZoneProps {
-  title: string;
-  subtitle?: string;
-  compact?: boolean;
-  busy?: boolean;
-  onSelectFiles: (files: FileList | File[]) => void;
-  onPickDirectory?: () => void;
-  onLoadDemo?: () => void;
-  demoLabel?: string;
+async function collectFiles(transfer: DataTransfer) {
+  // The browser only exposes the transfer during the synchronous drop event.
+  const entries = Array.from(transfer.items, (item) => item.webkitGetAsEntry?.());
+  if (!entries.some(Boolean)) return Array.from(transfer.files);
+  const files: File[] = [];
+  const visit = async (entry: FileSystemEntry, prefix: string) => {
+    if (entry.isFile) {
+      const file = await new Promise<File>((resolve, reject) =>
+        (entry as FileSystemFileEntry).file(resolve, reject),
+      );
+      Object.defineProperty(file, 'webkitRelativePath', {
+        value: prefix + file.name,
+        configurable: true,
+      });
+      files.push(file);
+    } else if (entry.isDirectory) {
+      const reader = (entry as FileSystemDirectoryEntry).createReader();
+      for (;;) {
+        const batch = await new Promise<FileSystemEntry[]>((resolve, reject) =>
+          reader.readEntries(resolve, reject),
+        );
+        if (!batch.length) break;
+        for (const child of batch) await visit(child, prefix + entry.name + '/');
+      }
+    }
+  };
+  for (const entry of entries) if (entry) await visit(entry, '');
+  return files;
 }
 
+type Source = 'editor' | 'mergeA' | 'mergeB';
 export function DropZone({
-  title,
-  subtitle,
-  compact = false,
-  busy = false,
-  onSelectFiles,
-  onPickDirectory,
-  onLoadDemo,
-  demoLabel = 'Load Demo Save',
-}: DropZoneProps) {
-  const [dragover, setDragover] = useState(false);
-  const zipRef = useRef<HTMLInputElement>(null);
-  const folderRef = useRef<HTMLInputElement>(null);
+  ws,
+  source = 'editor',
+}: {
+  ws: NoitaWorkspaceController;
+  source?: Source;
+}) {
+  const compact = source !== 'editor';
+  const [over, setOver] = useState(false);
+  const [reading, setReading] = useState(false);
+  const folder = useRef<HTMLInputElement>(null);
+  const zip = useRef<HTMLInputElement>(null);
+  const busy = ws.busy || reading;
 
-  const handleDrop = async (e: React.DragEvent<HTMLDivElement>) => {
+  const handleDrop = async (e: React.DragEvent) => {
     e.preventDefault();
-    setDragover(false);
-    const items = e.dataTransfer.items;
-    if (items && items.length > 0) {
-      const collected: File[] = [];
-      const readEntry = async (entry: FileSystemEntry, prefix: string): Promise<void> => {
-        if (entry.isFile) {
-          const file = await new Promise<File>((resolve, reject) =>
-            (entry as FileSystemFileEntry).file(resolve, reject),
-          );
-          const rel = prefix ? `${prefix}/${file.name}` : file.name;
-          Object.defineProperty(file, 'webkitRelativePath', { value: rel, configurable: true });
-          collected.push(file);
-        } else if (entry.isDirectory) {
-          const reader = (entry as FileSystemDirectoryEntry).createReader();
-          const readAll = async (): Promise<FileSystemEntry[]> => {
-            const batch = await new Promise<FileSystemEntry[]>((resolve, reject) =>
-              reader.readEntries(resolve, reject),
-            );
-            if (batch.length === 0) return [];
-            return [...batch, ...(await readAll())];
-          };
-          const children = await readAll();
-          const nextPrefix = prefix ? `${prefix}/${entry.name}` : entry.name;
-          for (const ch of children) {
-            await readEntry(ch, nextPrefix);
-          }
-        }
-      };
-
-      let usedEntries = false;
-      for (const item of Array.from(items)) {
-        const entry = item.webkitGetAsEntry?.();
-        if (entry) {
-          usedEntries = true;
-          await readEntry(entry, '');
-        }
-      }
-      if (usedEntries && collected.length > 0) {
-        onSelectFiles(collected);
-        return;
-      }
+    setOver(false);
+    if (busy) return;
+    setReading(true);
+    try {
+      const files = await collectFiles(e.dataTransfer);
+      if (!files.length) ws.setError('No files found. Choose your save00 folder or a ZIP archive.');
+      else await ws.loadFromFileList(files, source);
+    } catch {
+      ws.setError('Could not read the dropped files. Try the folder or ZIP picker.');
+    } finally {
+      setReading(false);
     }
-    if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
-      onSelectFiles(e.dataTransfer.files);
-    }
+  };
+  const select = (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (e.target.files?.length) void ws.loadFromFileList(Array.from(e.target.files), source);
+    e.target.value = '';
   };
 
   return (
     <div
-      className={`dropzone ${dragover ? 'dragover' : ''}`}
-      style={compact ? { padding: '16px 14px' } : undefined}
+      className={`dropzone ${compact ? 'compact' : ''} ${over ? 'dragover' : ''}`}
       onDragOver={(e) => {
         e.preventDefault();
-        setDragover(true);
+        if (!busy) setOver(true);
       }}
-      onDragLeave={() => setDragover(false)}
+      onDragLeave={(e) => {
+        if (!(e.relatedTarget instanceof Node) || !e.currentTarget.contains(e.relatedTarget))
+          setOver(false);
+      }}
       onDrop={handleDrop}
     >
-      <h3 style={{ margin: '0 0 6px' }}>{title}</h3>
-      {subtitle && (
-        <p className="muted" style={{ margin: '0 0 12px', fontSize: '0.88rem' }}>
-          {subtitle}
-        </p>
+      {!compact && (
+        <>
+          <Landscape />
+          <SaveBook />
+        </>
       )}
-
-      <div className="row" style={{ justifyContent: 'center', marginBottom: compact ? 0 : 12 }}>
-        <button
-          type="button"
-          className="primary"
-          disabled={busy}
-          onClick={() => folderRef.current?.click()}
-        >
-          Open save00 Folder
-        </button>
-        <button type="button" disabled={busy} onClick={() => zipRef.current?.click()}>
-          Open ZIP Archive
-        </button>
-        {onPickDirectory && typeof window !== 'undefined' && 'showDirectoryPicker' in window && (
-          <button type="button" disabled={busy} onClick={onPickDirectory}>
-            Browser Folder Picker
-          </button>
+      {compact ? <h2>Save {source === 'mergeA' ? 'A' : 'B'}</h2> : <h1>Open a save</h1>}
+      <p>
+        {reading ? (
+          'Reading files…'
+        ) : over ? (
+          'Drop your save here'
+        ) : (
+          <>
+            Drop your <code>save00</code> folder or ZIP archive here
+          </>
         )}
-        {onLoadDemo && (
-          <button type="button" disabled={busy} onClick={onLoadDemo}>
-            {demoLabel}
-          </button>
+      </p>
+      <div className="row centered">
+        <button
+          className={compact ? '' : 'primary'}
+          disabled={busy}
+          onClick={() =>
+            'showDirectoryPicker' in window
+              ? ws.loadFromDirectoryPicker(source)
+              : folder.current?.click()
+          }
+        >
+          <FolderOpen />
+          Open folder
+        </button>
+        <button disabled={busy} onClick={() => zip.current?.click()}>
+          <FileArchive />
+          Open ZIP
+        </button>
+      </div>
+      {!compact && (
+        <button className="link demo" disabled={busy} onClick={ws.loadDemo}>
+          Try a demo save <ArrowRight />
+        </button>
+      )}
+      <input ref={folder} type="file" multiple webkitdirectory="" hidden onChange={select} />
+      <input ref={zip} type="file" accept=".zip,application/zip" hidden onChange={select} />
+    </div>
+  );
+}
+
+const paths = {
+  Windows: '%USERPROFILE%\\AppData\\LocalLow\\Nolla_Games_Noita\\save00',
+  'Linux / Proton':
+    '~/.local/share/Steam/steamapps/compatdata/881100/pfx/drive_c/users/steamuser/AppData/LocalLow/Nolla_Games_Noita/save00',
+};
+export function Locations() {
+  const [system, setSystem] = useState<keyof typeof paths>('Windows');
+  const [feedback, setFeedback] = useState('');
+  const path = paths[system];
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(path);
+      setFeedback('Copied');
+    } catch {
+      setFeedback('Select and copy the path manually');
+    }
+    window.setTimeout(() => setFeedback(''), 2500);
+  }
+  return (
+    <section className="locations">
+      <div className="row-between">
+        <h2>
+          <Monitor />
+          Save location
+        </h2>
+        <div className="switcher">
+          {(Object.keys(paths) as (keyof typeof paths)[]).map((os) => (
+            <button
+              key={os}
+              aria-pressed={os === system}
+              onClick={() => {
+                setSystem(os);
+                setFeedback('');
+              }}
+            >
+              {os}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="path">
+        <code>{path}</code>
+        <button className="icon" aria-label="Copy save path" title="Copy save path" onClick={copy}>
+          {feedback === 'Copied' ? <Check /> : <Copy />}
+        </button>
+        {feedback && (
+          <span className="copy-note" role="status">
+            {feedback}
+          </span>
         )}
       </div>
-
-      {!compact && (
-        <div className="muted" style={{ fontSize: '0.78rem', marginTop: 10 }}>
-          <div>
-            Windows save path:{' '}
-            <span className="mono">%USERPROFILE%\AppData\LocalLow\Nolla_Games_Noita\save00</span>
-          </div>
-          <div>
-            Steam Proton (Linux):{' '}
-            <span className="mono">
-              .../steamapps/compatdata/881100/pfx/drive_c/users/steamuser/AppData/LocalLow/Nolla_Games_Noita/save00
-            </span>
-          </div>
-          <div style={{ marginTop: 4 }}>
-            100% client-side in your browser — your save files are never uploaded anywhere.
-          </div>
-        </div>
-      )}
-
-      <input
-        ref={folderRef}
-        type="file"
-        multiple
-        webkitdirectory=""
-        style={{ display: 'none' }}
-        onChange={(e) => {
-          if (e.target.files && e.target.files.length > 0) {
-            onSelectFiles(e.target.files);
-            e.target.value = '';
-          }
-        }}
-      />
-      <input
-        ref={zipRef}
-        type="file"
-        accept=".zip,application/zip"
-        style={{ display: 'none' }}
-        onChange={(e) => {
-          if (e.target.files && e.target.files.length > 0) {
-            onSelectFiles(e.target.files);
-            e.target.value = '';
-          }
-        }}
-      />
-    </div>
+      <p>Close Noita and back up your save before replacing any files.</p>
+    </section>
   );
 }

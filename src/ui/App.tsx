@@ -1,219 +1,304 @@
-import { useRef } from 'react';
-import { useNoitaWorkspace, type EditorTab } from '../state/useNoitaWorkspace';
-import { ActiveRunPanel } from './components/ActiveRunPanel';
-import { BonesPanel } from './components/BonesPanel';
-import { DropZone } from './components/DropZone';
-import { MergerPanel } from './components/MergerPanel';
-import { ModsPanel } from './components/ModsPanel';
+import { useEffect, useRef, useState } from 'react';
+import {
+  AlertCircle,
+  ChartNoAxesColumn,
+  ChevronDown,
+  FilePenLine,
+  Files,
+  Folder,
+  GitMerge,
+  Images,
+  LayoutDashboard,
+  LockKeyhole,
+  Puzzle,
+  ScrollText,
+  Swords,
+  WandSparkles,
+  X,
+} from 'lucide-react';
+import {
+  useNoitaWorkspace,
+  type EditorTab,
+  type NoitaWorkspaceController,
+} from '../state/useNoitaWorkspace';
+import type { NoitaSave } from '../core';
+import { Flask } from './components/Artwork';
+import { DropZone, Locations } from './components/DropZone';
 import { OverviewPanel } from './components/OverviewPanel';
-import { ProgressPanel } from './components/ProgressPanel';
-import { RawFilesPanel } from './components/RawFilesPanel';
+import { ProgressPanel, type ProgressSubTab } from './components/ProgressPanel';
+import { ActiveRunPanel } from './components/ActiveRunPanel';
 import { StatsPanel } from './components/StatsPanel';
+import { BonesPanel } from './components/BonesPanel';
+import { ModsPanel } from './components/ModsPanel';
+import { RawFilesPanel } from './components/RawFilesPanel';
+import { MergerPanel } from './components/MergerPanel';
+import { ExportActions } from './components/ExportActions';
 
-const EDITOR_TABS: Array<{ id: EditorTab; label: string }> = [
-  { id: 'overview', label: 'Overview' },
-  { id: 'progress', label: 'Progress & Unlocks' },
-  { id: 'active_run', label: 'Active Run' },
-  { id: 'stats', label: 'Stats & Sessions' },
-  { id: 'bones', label: 'Ghost Wands' },
-  { id: 'mods', label: 'Mods & Settings' },
-  { id: 'raw_files', label: 'Raw Files' },
-];
+const sections = {
+  overview: ['Overview', LayoutDashboard],
+  progress: ['Progress', ScrollText],
+  active_run: ['Active run', Swords],
+  stats: ['Stats & sessions', ChartNoAxesColumn],
+  bones: ['Ghost wands', WandSparkles],
+  mods: ['Mods & settings', Puzzle],
+  raw_files: ['Save files', Files],
+} as const;
+const tabs = Object.keys(sections) as EditorTab[];
+
+function Header({ ws }: { ws: NoitaWorkspaceController }) {
+  const sprites = useRef<HTMLDialogElement>(null);
+  const input = useRef<HTMLInputElement>(null);
+  return (
+    <header className="appbar">
+      <div className="bar">
+        <div className="brand">
+          <Flask />
+          Noita <span>Save Editor</span>
+        </div>
+        <nav className="modes" aria-label="Workspace">
+          {(['editor', 'merger'] as const).map((mode) => (
+            <button
+              key={mode}
+              aria-current={ws.mode === mode ? 'page' : undefined}
+              disabled={ws.busy}
+              onClick={() => {
+                ws.setMode(mode);
+                ws.setError(null);
+              }}
+            >
+              {mode === 'editor' ? (
+                <>
+                  <FilePenLine />
+                  Editor
+                </>
+              ) : (
+                <>
+                  <GitMerge />
+                  Merge saves
+                </>
+              )}
+            </button>
+          ))}
+        </nav>
+        <div className="bar-right">
+          <span className="local">
+            <LockKeyhole />
+            Saves stay on this device
+          </span>
+          <button className="quiet" onClick={() => sprites.current?.showModal()}>
+            <Images />
+            {ws.localSprites ? 'Local sprites' : 'Sprites'}
+          </button>
+        </div>
+      </div>
+      <dialog ref={sprites} aria-labelledby="sprites-title">
+        <div className="row-between">
+          <h2 id="sprites-title">Game sprites</h2>
+          <button className="icon" aria-label="Close" onClick={() => sprites.current?.close()}>
+            <X />
+          </button>
+        </div>
+        <p>
+          {ws.localSprites
+            ? `Using ${ws.localSprites.count.toLocaleString()} local sprites.`
+            : 'Item icons load from the Noita Wiki by default.'}
+        </p>
+        <p>
+          For offline icons, open <code>data.wak</code> from your Noita installation. It stays in
+          this browser until you reload the page.
+        </p>
+        <button className="primary" disabled={ws.busy} onClick={() => input.current?.click()}>
+          <Folder />
+          Open data.wak
+        </button>
+        <input
+          type="file"
+          ref={input}
+          hidden
+          accept=".wak"
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            if (file) {
+              sprites.current?.close();
+              void ws.loadDataWakFile(file);
+            }
+            e.target.value = '';
+          }}
+        />
+      </dialog>
+    </header>
+  );
+}
+
+function Editor({ ws, save }: { ws: NoitaWorkspaceController; save: NoitaSave }) {
+  const [progressTab, setProgressTab] = useState<ProgressSubTab>('spells');
+  const { tab, setTab, mutateSave: onMutate, localSprites } = ws;
+  const props = { save, onMutate, localSprites };
+  const close = () => {
+    if (!ws.dirty || window.confirm('Close this save and discard unexported changes?')) {
+      ws.setSave(null);
+      ws.setError(null);
+    }
+  };
+  return (
+    <main className="workspace">
+      <aside>
+        <div className="source">
+          <Folder />
+          <div>
+            <strong title={save.label}>{save.label}</strong>
+            {ws.dirty ? (
+              <small className="dirty" role="status">
+                Edited
+              </small>
+            ) : (
+              <small>
+                {save.rawFiles.size
+                  ? `${save.rawFiles.size.toLocaleString()} source files`
+                  : 'In memory'}
+              </small>
+            )}
+          </div>
+          <button
+            className="icon"
+            title="Close save"
+            aria-label="Close save"
+            disabled={ws.busy}
+            onClick={close}
+          >
+            <X />
+          </button>
+        </div>
+        <nav aria-label="Edit save" className="sections">
+          {tabs.map((key) => {
+            const [name, Icon] = sections[key];
+            return (
+              <button
+                key={key}
+                aria-current={tab === key ? 'page' : undefined}
+                onClick={() => setTab(key)}
+              >
+                <Icon />
+                {name}
+              </button>
+            );
+          })}
+        </nav>
+        <div className="mobile-nav">
+          <select
+            aria-label="Edit section"
+            value={tab}
+            onChange={(e) => setTab(e.target.value as EditorTab)}
+          >
+            {tabs.map((key) => (
+              <option key={key} value={key}>
+                {sections[key][0]}
+              </option>
+            ))}
+          </select>
+          <ChevronDown />
+        </div>
+      </aside>
+      <section className="editor-content">
+        <div className="page-title row-between">
+          <h1>{sections[tab][0]}</h1>
+          <div className="row">
+            <ExportActions ws={ws} save={save} />
+          </div>
+        </div>
+        <div inert={ws.busy}>
+          {tab === 'overview' && (
+            <OverviewPanel
+              save={save}
+              onJumpTab={setTab}
+              onProgress={(target) => {
+                setProgressTab(target);
+                setTab('progress');
+              }}
+            />
+          )}
+          {tab === 'progress' && <ProgressPanel {...props} initialTab={progressTab} />}
+          {tab === 'active_run' && <ActiveRunPanel {...props} />}
+          {tab === 'stats' && <StatsPanel {...props} />}
+          {tab === 'bones' && <BonesPanel {...props} />}
+          {tab === 'mods' && <ModsPanel {...props} />}
+          {tab === 'raw_files' && <RawFilesPanel save={save} />}
+        </div>
+      </section>
+    </main>
+  );
+}
+
+function Feedback({ ws }: { ws: NoitaWorkspaceController }) {
+  const [notice, setNotice] = useState('');
+  useEffect(() => {
+    if (
+      ws.busy ||
+      ws.error ||
+      !ws.statusMessage ||
+      ws.statusMessage.startsWith('Loaded synthetic')
+    ) {
+      setNotice('');
+      return;
+    }
+    setNotice(ws.statusMessage);
+    const id = window.setTimeout(() => setNotice(''), 3500);
+    return () => window.clearTimeout(id);
+  }, [ws.statusMessage, ws.busy, ws.error]);
+  useEffect(() => {
+    setNotice('');
+  }, [ws.mode]);
+  useEffect(() => {
+    if (!ws.save && ws.mode === 'editor') setNotice('');
+  }, [ws.mode, ws.save === null]);
+  if (ws.error)
+    return (
+      <div className="toast error" role="alert">
+        <AlertCircle />
+        {ws.error}
+        <button className="icon" aria-label="Dismiss error" onClick={() => ws.setError(null)}>
+          <X />
+        </button>
+      </div>
+    );
+  return (
+    <div role="status">
+      {(ws.busy || notice) && (
+        <div className="toast">{ws.busy ? 'Reading or writing local files…' : notice}</div>
+      )}
+    </div>
+  );
+}
 
 export function App() {
   const ws = useNoitaWorkspace();
-  const wakInputRef = useRef<HTMLInputElement>(null);
-
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [ws.tab, ws.mode, ws.save === null]);
+  const unsaved = Boolean(ws.save && ws.dirty);
+  useEffect(() => {
+    if (!unsaved) return;
+    const warn = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = true;
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [unsaved]);
   return (
-    <div className="app-shell">
-      <header className="topbar">
-        <div className="brand">
-          <h1>Noita Save Editor &amp; Merger</h1>
-          <span className="badge">Offline · Client-Side</span>
-          {ws.dirty && <span className="badge warn">Unsaved Changes</span>}
-        </div>
-
-        <div className="topbar-controls">
-          <div className="segmented" role="tablist" aria-label="Workspace mode">
-            <button
-              type="button"
-              className={ws.mode === 'editor' ? 'active' : ''}
-              onClick={() => ws.setMode('editor')}
-            >
-              Save Editor
-            </button>
-            <button
-              type="button"
-              className={ws.mode === 'merger' ? 'active' : ''}
-              onClick={() => ws.setMode('merger')}
-            >
-              2-PC Save Merger
-            </button>
-          </div>
-
-          <button
-            type="button"
-            disabled={ws.busy}
-            title="Optional: load your local Noita data/data.wak to use instant offline sprites instead of Noita Wiki icons"
-            onClick={() => wakInputRef.current?.click()}
-          >
-            {ws.localSprites ? `Icons: Local (${ws.localSprites.count})` : 'Icons: Wiki (Load data.wak)'}
-          </button>
-          <input
-            ref={wakInputRef}
-            type="file"
-            accept=".wak"
-            style={{ display: 'none' }}
-            onChange={(e) => {
-              const f = e.target.files?.[0];
-              if (f) {
-                ws.loadDataWakFile(f);
-                e.target.value = '';
-              }
-            }}
-          />
-
-          <label
-            className={`spoiler-toggle ${ws.spoilerSafe ? 'safe' : ''}`}
-            title="Hides undiscovered secret flags, bosses, orbs, and unlockable spells"
-          >
-            <input
-              type="checkbox"
-              checked={ws.spoilerSafe}
-              onChange={(e) => ws.setSpoilerSafe(e.target.checked)}
-            />
-            Spoiler-Safe: <strong>{ws.spoilerSafe ? 'ON' : 'OFF'}</strong>
-          </label>
-
-          {ws.mode === 'editor' && ws.save && (
-            <>
-              <button
-                type="button"
-                className="primary"
-                disabled={ws.busy}
-                onClick={() => ws.downloadZip(ws.save!, 'save00-edited.zip')}
-              >
-                Export ZIP
-              </button>
-              <button
-                type="button"
-                disabled={ws.busy}
-                onClick={() => {
-                  ws.setSave(null);
-                }}
-              >
-                Load Another
-              </button>
-            </>
-          )}
-        </div>
-      </header>
-
-      {ws.error && (
-        <div className="banner error" role="alert">
-          <span>{ws.error}</span>
-          <button type="button" onClick={() => ws.setError(null)}>
-            Dismiss
-          </button>
-        </div>
-      )}
-
-      {ws.statusMessage && !ws.error && (
-        <div className="banner info">
-          <span>{ws.statusMessage}</span>
-          {ws.busy && <span>Working...</span>}
-        </div>
-      )}
-
+    <>
+      <Header ws={ws} />
+      <Feedback ws={ws} />
       {ws.mode === 'merger' ? (
-        <main className="main-content">
-          <MergerPanel
-            saveA={ws.saveA}
-            saveB={ws.saveB}
-            options={ws.mergeOptions}
-            preview={ws.mergePreview}
-            busy={ws.busy}
-            onChangeOptions={ws.setMergeOptions}
-            onLoadA={(f) => ws.loadFromFileList(f, 'mergeA')}
-            onLoadB={(f) => ws.loadFromFileList(f, 'mergeB')}
-            onPickDirA={() => ws.loadFromDirectoryPicker('mergeA')}
-            onPickDirB={() => ws.loadFromDirectoryPicker('mergeB')}
-            onLoadDemoPair={ws.loadDemoPairForMerger}
-            onExportMergedZip={() =>
-              ws.mergePreview && ws.downloadZip(ws.mergePreview.merged, 'save00-merged.zip')
-            }
-            onExportMergedFolder={() =>
-              ws.mergePreview && ws.exportToFolder(ws.mergePreview.merged)
-            }
-            onOpenMergedInEditor={ws.openMergedInEditor}
-          />
-        </main>
-      ) : !ws.save ? (
-        <main className="main-content" style={{ maxWidth: 820, paddingTop: 42 }}>
-          <DropZone
-            title="Drop your Noita save00 folder or ZIP archive"
-            subtitle="Edit persistent unlocks, spells, perks, enemies, orbs, ghost wands, stats, mod settings, and active runs — or switch to 2-PC Save Merger to combine saves from two computers."
-            busy={ws.busy}
-            onSelectFiles={(f) => ws.loadFromFileList(f, 'editor')}
-            onPickDirectory={() => ws.loadFromDirectoryPicker('editor')}
-            onLoadDemo={ws.loadDemo}
-          />
-        </main>
+        <MergerPanel ws={ws} />
+      ) : ws.save ? (
+        <Editor ws={ws} save={ws.save} />
       ) : (
-        <div className="workspace">
-          <nav className="sidebar" aria-label="Editor sections">
-            {EDITOR_TABS.map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                className={ws.tab === t.id ? 'active' : ''}
-                onClick={() => ws.setTab(t.id)}
-              >
-                <span>{t.label}</span>
-              </button>
-            ))}
-          </nav>
-
-          <main className="main-content">
-            {ws.tab === 'overview' && (
-              <OverviewPanel
-                save={ws.save}
-                spoilerSafe={ws.spoilerSafe}
-                onExportZip={() => ws.downloadZip(ws.save!, 'save00-edited.zip')}
-                onExportFolder={() => ws.exportToFolder(ws.save!)}
-                onJumpTab={(t) => ws.setTab(t)}
-              />
-            )}
-            {ws.tab === 'progress' && (
-              <ProgressPanel
-                save={ws.save}
-                spoilerSafe={ws.spoilerSafe}
-                localSprites={ws.localSprites}
-                onMutate={ws.mutateSave}
-              />
-            )}
-            {ws.tab === 'active_run' && (
-              <ActiveRunPanel
-                save={ws.save}
-                spoilerSafe={ws.spoilerSafe}
-                localSprites={ws.localSprites}
-                onMutate={ws.mutateSave}
-              />
-            )}
-            {ws.tab === 'stats' && <StatsPanel save={ws.save} onMutate={ws.mutateSave} />}
-            {ws.tab === 'bones' && (
-              <BonesPanel
-                save={ws.save}
-                spoilerSafe={ws.spoilerSafe}
-                localSprites={ws.localSprites}
-                onMutate={ws.mutateSave}
-              />
-            )}
-            {ws.tab === 'mods' && <ModsPanel save={ws.save} onMutate={ws.mutateSave} />}
-            {ws.tab === 'raw_files' && <RawFilesPanel save={ws.save} />}
-          </main>
-        </div>
+        <main className="welcome">
+          <DropZone ws={ws} />
+          <Locations />
+        </main>
       )}
-    </div>
+    </>
   );
 }

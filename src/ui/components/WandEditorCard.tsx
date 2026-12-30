@@ -1,8 +1,9 @@
-import { useMemo, useState } from 'react';
+import { ArrowDown, ArrowUp, X } from 'lucide-react';
+import { CatalogPicker } from './CatalogPicker';
+import { useState } from 'react';
 import {
   CATALOG,
   getSpellDisplayName,
-  isVisibleUnderSpoilerMode,
   SPELL_BY_ID,
   type LocalSpritePack,
   type WandData,
@@ -12,8 +13,6 @@ import { AssetIcon } from './AssetIcon';
 
 interface WandEditorCardProps {
   wand: WandData;
-  spoilerSafe: boolean;
-  discoveredFlags: Set<string>;
   localSprites: LocalSpritePack | null;
   onChange: (next: WandData) => void;
   onDelete?: () => void;
@@ -22,8 +21,6 @@ interface WandEditorCardProps {
 
 export function WandEditorCard({
   wand,
-  spoilerSafe,
-  discoveredFlags,
   localSprites,
   onChange,
   onDelete,
@@ -31,18 +28,6 @@ export function WandEditorCard({
 }: WandEditorCardProps) {
   const [newSpellId, setNewSpellId] = useState('LIGHT_BULLET');
   const [newSpellAlwaysCast, setNewSpellAlwaysCast] = useState(false);
-
-  const availableSpells = useMemo(
-    () =>
-      CATALOG.spells.filter((s) =>
-        isVisibleUnderSpoilerMode(
-          spoilerSafe,
-          s.spoilerLevel,
-          discoveredFlags.has(s.flag) || (s.requiresFlag ? discoveredFlags.has(s.requiresFlag) : false),
-        ),
-      ),
-    [spoilerSafe, discoveredFlags],
-  );
 
   const updateField = <K extends keyof WandData>(k: K, v: WandData[K]) => {
     onChange({ ...wand, [k]: v });
@@ -93,7 +78,7 @@ export function WandEditorCard({
   };
 
   return (
-    <div className="card">
+    <div className="card wand">
       <div className="row-between" style={{ marginBottom: 10 }}>
         <div className="row">
           <AssetIcon
@@ -107,13 +92,10 @@ export function WandEditorCard({
             type="text"
             value={wand.uiName}
             onChange={(e) => updateField('uiName', e.target.value)}
-            style={{ fontWeight: 600, minWidth: 220 }}
+            className="wand-name"
             aria-label="Wand name"
           />
           {wand.filename && <span className="badge mono">{wand.filename}</span>}
-          <span className="badge">
-            {wand.shuffleDeckWhenEmpty ? 'Shuffle: Yes' : 'Shuffle: No'}
-          </span>
         </div>
         <div className="row">
           {onDuplicate && (
@@ -123,15 +105,15 @@ export function WandEditorCard({
           )}
           {onDelete && (
             <button type="button" className="danger" onClick={onDelete}>
-              Delete Wand
+              Delete wand
             </button>
           )}
         </div>
       </div>
 
       <div className="grid-4" style={{ marginBottom: 12 }}>
-        <div className="field">
-          <label>Shuffle</label>
+        <label className="field">
+          <span>Shuffle</span>
           <select
             value={wand.shuffleDeckWhenEmpty ? '1' : '0'}
             onChange={(e) => updateField('shuffleDeckWhenEmpty', e.target.value === '1')}
@@ -139,34 +121,34 @@ export function WandEditorCard({
             <option value="0">No (Non-shuffle)</option>
             <option value="1">Yes (Shuffle)</option>
           </select>
-        </div>
-        <div className="field">
-          <label>Spells / Cast</label>
+        </label>
+        <label className="field">
+          <span>Spells per cast</span>
           <input
             type="number"
             min={1}
             value={wand.actionsPerRound}
             onChange={(e) => updateField('actionsPerRound', Number(e.target.value) || 1)}
           />
-        </div>
-        <div className="field">
-          <label>Cast Delay (frames, 60=1s)</label>
+        </label>
+        <label className="field">
+          <span>Cast delay (frames)</span>
           <input
             type="number"
             value={wand.fireRateWait}
             onChange={(e) => updateField('fireRateWait', Number(e.target.value) || 0)}
           />
-        </div>
-        <div className="field">
-          <label>Recharge Time (frames)</label>
+        </label>
+        <label className="field">
+          <span>Recharge (frames)</span>
           <input
             type="number"
             value={wand.reloadTime}
             onChange={(e) => updateField('reloadTime', Number(e.target.value) || 0)}
           />
-        </div>
-        <div className="field">
-          <label>Mana Max</label>
+        </label>
+        <label className="field">
+          <span>Max mana</span>
           <input
             type="number"
             value={wand.manaMax}
@@ -175,17 +157,17 @@ export function WandEditorCard({
               onChange({ ...wand, manaMax: v, mana: Math.min(wand.mana, v) });
             }}
           />
-        </div>
-        <div className="field">
-          <label>Mana Charge Speed</label>
+        </label>
+        <label className="field">
+          <span>Mana recharge</span>
           <input
             type="number"
             value={wand.manaChargeSpeed}
             onChange={(e) => updateField('manaChargeSpeed', Number(e.target.value) || 0)}
           />
-        </div>
-        <div className="field">
-          <label>Capacity</label>
+        </label>
+        <label className="field">
+          <span>Capacity</span>
           <input
             type="number"
             min={1}
@@ -193,111 +175,109 @@ export function WandEditorCard({
             value={wand.deckCapacity}
             onChange={(e) => updateField('deckCapacity', Number(e.target.value) || 1)}
           />
-        </div>
+        </label>
         <div className="field">
-          <label>Spread (deg) / Speed</label>
+          <span>Spread (°) / speed</span>
           <div className="row" style={{ flexWrap: 'nowrap' }}>
             <input
               type="number"
               step="0.5"
               value={wand.spreadDegrees}
               onChange={(e) => updateField('spreadDegrees', Number(e.target.value) || 0)}
-              style={{ width: '50%' }}
+              aria-label="Spread (degrees)"
             />
             <input
               type="number"
               step="0.05"
               value={wand.speedMultiplier}
               onChange={(e) => updateField('speedMultiplier', Number(e.target.value) || 1)}
-              style={{ width: '50%' }}
+              aria-label="Speed"
             />
           </div>
         </div>
       </div>
 
-      <div style={{ marginBottom: 10 }}>
-        <div className="muted" style={{ fontSize: '0.8rem', marginBottom: 6 }}>
-          Spells ({wand.spells.length} / {wand.deckCapacity}) — gold border = Always-Cast
-        </div>
-        <div className="row">
-          {wand.spells.length === 0 && <span className="muted">No spells attached</span>}
-          {wand.spells.map((sp, idx) => (
-            <span key={`${sp.actionId}-${idx}`} className={`spell-pill ${sp.permanentlyAttached ? 'always-cast' : ''}`}>
-              <AssetIcon
-                kind="spell"
-                spritePath={SPELL_BY_ID.get(sp.actionId)?.sprite}
-                fallbackId={sp.actionId}
-                alt={getSpellDisplayName(sp.actionId)}
-                size={18}
-                localSprites={localSprites}
-              />
-              <span>
-                {getSpellDisplayName(sp.actionId)}{' '}
-                <span className="muted mono">({sp.actionId})</span>
-              </span>
-              {sp.usesRemaining >= 0 && <span className="badge">{sp.usesRemaining}</span>}
+      <section className="deck">
+        <h3>
+          Spell order{' '}
+          <small>
+            {wand.spells.length} / {wand.deckCapacity}
+          </small>
+        </h3>
+        {wand.spells.length === 0 && <span className="muted">No spells attached</span>}
+        {wand.spells.map((sp, idx) => (
+          <span
+            key={`${sp.actionId}-${idx}`}
+            className={`spell-line ${sp.permanentlyAttached ? 'always-cast' : ''}`}
+          >
+            <AssetIcon
+              kind="spell"
+              spritePath={SPELL_BY_ID.get(sp.actionId)?.sprite}
+              fallbackId={sp.actionId}
+              alt={getSpellDisplayName(sp.actionId)}
+              size={18}
+              localSprites={localSprites}
+            />
+            <span>
+              {getSpellDisplayName(sp.actionId)} <small className="mono">{sp.actionId}</small>
+            </span>
+            {sp.usesRemaining >= 0 && <span className="badge">{sp.usesRemaining}</span>}
+            <span className="spell-actions">
               <button
                 type="button"
-                title="Toggle Always-Cast"
+                aria-pressed={sp.permanentlyAttached}
+                title="Toggle always cast"
                 onClick={() => toggleAlwaysCast(idx)}
-                style={{ padding: '1px 5px', fontSize: '0.72rem' }}
               >
-                {sp.permanentlyAttached ? 'AC' : 'reg'}
+                Always cast
               </button>
               <button
                 type="button"
-                title="Move left"
+                title="Move up"
                 disabled={idx === 0}
                 onClick={() => moveSpell(idx, -1)}
-                style={{ padding: '1px 5px', fontSize: '0.72rem' }}
               >
-                ←
+                <ArrowUp />
               </button>
               <button
                 type="button"
-                title="Move right"
+                title="Move down"
                 disabled={idx === wand.spells.length - 1}
                 onClick={() => moveSpell(idx, 1)}
-                style={{ padding: '1px 5px', fontSize: '0.72rem' }}
               >
-                →
+                <ArrowDown />
               </button>
               <button
                 type="button"
                 className="danger"
                 title="Remove spell"
                 onClick={() => removeSpell(idx)}
-                style={{ padding: '1px 5px', fontSize: '0.72rem' }}
               >
-                ×
+                <X />
               </button>
             </span>
-          ))}
-        </div>
-      </div>
+          </span>
+        ))}
+      </section>
 
       <div className="row">
-        <select
+        <CatalogPicker
+          kind="spell"
+          label="Wand spell"
           value={newSpellId}
-          onChange={(e) => setNewSpellId(e.target.value)}
-          style={{ minWidth: 240 }}
-        >
-          {availableSpells.map((s) => (
-            <option key={s.id} value={s.id}>
-              {s.name} ({s.id})
-            </option>
-          ))}
-        </select>
+          onChange={setNewSpellId}
+          localSprites={localSprites}
+        />
         <label className="row" style={{ fontSize: '0.82rem' }}>
           <input
             type="checkbox"
             checked={newSpellAlwaysCast}
             onChange={(e) => setNewSpellAlwaysCast(e.target.checked)}
           />
-          Always-Cast
+          Always cast
         </label>
         <button type="button" onClick={addSpell}>
-          + Add Spell
+          + Add spell
         </button>
       </div>
     </div>

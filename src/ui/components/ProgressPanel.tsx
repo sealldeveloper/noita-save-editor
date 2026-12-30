@@ -1,8 +1,9 @@
-import { useMemo, useState } from 'react';
+import { spells, perks, typeName } from '../catalogItems';
+import { Search, Plus } from 'lucide-react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   CATALOG,
   FLAG_BY_ID,
-  isVisibleUnderSpoilerMode,
   type EnemyStatsData,
   type LocalSpritePack,
   type NoitaSave,
@@ -11,21 +12,26 @@ import { AssetIcon } from './AssetIcon';
 
 interface ProgressPanelProps {
   save: NoitaSave;
-  spoilerSafe: boolean;
+  initialTab: ProgressSubTab;
   localSprites: LocalSpritePack | null;
   onMutate: (updater: (prev: NoitaSave) => NoitaSave) => void;
 }
 
-type ProgressSubTab = 'spells' | 'perks' | 'enemies' | 'orbs' | 'flags';
+export type ProgressSubTab = 'spells' | 'perks' | 'enemies' | 'orbs' | 'flags';
 
-export function ProgressPanel({ save, spoilerSafe, localSprites, onMutate }: ProgressPanelProps) {
-  const [subTab, setSubTab] = useState<ProgressSubTab>('spells');
+export function ProgressPanel({ save, initialTab, localSprites, onMutate }: ProgressPanelProps) {
+  const [subTab, setSubTab] = useState<ProgressSubTab>(initialTab);
   const [search, setSearch] = useState('');
   const [filterMode, setFilterMode] = useState<'all' | 'discovered' | 'missing'>('all');
-  const [progressEnemiesOnly, setProgressEnemiesOnly] = useState(true);
+  const [progressEnemiesOnly, setProgressEnemiesOnly] = useState(false);
   const [flagCategory, setFlagCategory] = useState<string>('all');
   const [customOrb, setCustomOrb] = useState('');
   const [customFlag, setCustomFlag] = useState('');
+
+  const top = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (top.current && top.current.getBoundingClientRect().top < 0) top.current.scrollIntoView();
+  }, [subTab, search, filterMode, progressEnemiesOnly, flagCategory]);
 
   const flagSet = useMemo(() => new Set(save.persistent.flags), [save.persistent.flags]);
   const orbSet = useMemo(() => new Set(save.persistent.orbs), [save.persistent.orbs]);
@@ -100,637 +106,376 @@ export function ProgressPanel({ save, spoilerSafe, localSprites, onMutate }: Pro
     });
   };
 
-  // Spells view
-  const spellState = useMemo(() => {
-    let hiddenCount = 0;
-    const rows = CATALOG.spells.filter((sp) => {
-      const disc = flagSet.has(sp.flag);
-      const unlocked = !sp.requiresFlag || flagSet.has(sp.requiresFlag);
-      if (!isVisibleUnderSpoilerMode(spoilerSafe, sp.spoilerLevel, disc || (Boolean(sp.requiresFlag) && unlocked))) {
-        hiddenCount++;
-        return false;
-      }
-      if (filterMode === 'discovered' && !disc) return false;
-      if (filterMode === 'missing' && disc) return false;
-      if (q && !sp.name.toLowerCase().includes(q) && !sp.id.toLowerCase().includes(q) && !sp.type.toLowerCase().includes(q)) {
-        return false;
-      }
-      return true;
-    });
-    return { rows, hiddenCount };
-  }, [flagSet, spoilerSafe, filterMode, q]);
+  const matches = (seen: boolean, ...fields: string[]) =>
+    (filterMode === 'all' || seen === (filterMode === 'discovered')) &&
+    (!q || fields.some((v) => v.toLowerCase().includes(q)));
 
-  // Perks view
-  const perkState = useMemo(() => {
-    let hiddenCount = 0;
-    const rows = CATALOG.perks.filter((pk) => {
-      const disc = flagSet.has(pk.flag);
-      if (!isVisibleUnderSpoilerMode(spoilerSafe, pk.spoilerLevel, disc)) {
-        hiddenCount++;
-        return false;
+  const items = subTab === 'spells' ? spells : perks;
+  const visibleItems = items.filter((item) =>
+    matches(flagSet.has(item.flag), item.name, item.id, 'type' in item ? item.type : ''),
+  );
+  const enemies = CATALOG.enemies.filter((enemy) => {
+    const st = save.enemyStats[enemy.id];
+    const seen =
+      Boolean(st && (st.deaths > 0 || st.kills > 0 || st.playerKills > 0)) ||
+      (save.gameStats?.keyValueStats[enemy.id] ?? 0) > 0;
+    return (!progressEnemiesOnly || enemy.inProgressMenu) && matches(seen, enemy.name, enemy.id);
+  });
+  const flags = [
+    ...CATALOG.flags,
+    ...save.persistent.flags
+      .filter(
+        (id) => !id.startsWith('action_') && !id.startsWith('perk_picked_') && !FLAG_BY_ID.has(id),
+      )
+      .map((id) => ({ id, label: id, description: 'Custom flag', category: 'custom' })),
+  ];
+  const visibleFlags = flags.filter(
+    (f) =>
+      (flagCategory === 'all' || flagCategory === f.category) &&
+      matches(flagSet.has(f.id), f.id, f.label, f.description),
+  );
+  const orbs = [
+    ...CATALOG.orbs,
+    ...save.persistent.orbs
+      .filter((id) => !CATALOG.orbs.some((o) => o.id === id))
+      .map((id) => ({ id, label: `Custom orb ${id}` })),
+  ];
+  const visibleOrbs = orbs.filter((o) => matches(orbSet.has(o.id), o.label, o.id));
+  const rows = {
+    spells: visibleItems,
+    perks: visibleItems,
+    enemies,
+    orbs: visibleOrbs,
+    flags: visibleFlags,
+  }[subTab];
+  const reset = () => {
+    setSearch('');
+    setFilterMode('all');
+    setFlagCategory('all');
+    setProgressEnemiesOnly(false);
+  };
+  const bulkDiscover = () => {
+    if (
+      !window.confirm(
+        subTab === 'spells'
+          ? 'Unlock and discover all spells in this save?'
+          : 'Discover all perks in this save?',
+      )
+    )
+      return;
+    onMutate((prev) => {
+      const updated = new Set(prev.persistent.flags);
+      for (const item of items) {
+        updated.add(item.flag);
+        if ('requiresFlag' in item && item.requiresFlag) updated.add(item.requiresFlag);
       }
-      if (filterMode === 'discovered' && !disc) return false;
-      if (filterMode === 'missing' && disc) return false;
-      if (q && !pk.name.toLowerCase().includes(q) && !pk.id.toLowerCase().includes(q)) {
-        return false;
-      }
-      return true;
+      return { ...prev, persistent: { ...prev.persistent, flags: Array.from(updated).sort() } };
     });
-    return { rows, hiddenCount };
-  }, [flagSet, spoilerSafe, filterMode, q]);
-
-  // Enemies view
-  const enemyState = useMemo(() => {
-    let hiddenCount = 0;
-    const rows = CATALOG.enemies.filter((en) => {
-      if (progressEnemiesOnly && !en.inProgressMenu) return false;
-      const st = save.enemyStats[en.id];
-      const kv = save.gameStats?.keyValueStats[en.id] ?? 0;
-      const seen = Boolean(st && (st.deaths > 0 || st.kills > 0 || st.playerKills > 0)) || kv > 0;
-      if (!isVisibleUnderSpoilerMode(spoilerSafe, en.spoilerLevel, seen)) {
-        hiddenCount++;
-        return false;
-      }
-      if (filterMode === 'discovered' && !seen) return false;
-      if (filterMode === 'missing' && seen) return false;
-      if (q && !en.name.toLowerCase().includes(q) && !en.id.toLowerCase().includes(q)) {
-        return false;
-      }
-      return true;
-    });
-    return { rows, hiddenCount };
-  }, [progressEnemiesOnly, save.enemyStats, save.gameStats, spoilerSafe, filterMode, q]);
-
-  // Orbs view
-  const orbState = useMemo(() => {
-    let hiddenCount = 0;
-    const rows = CATALOG.orbs.filter((orb) => {
-      const has = orbSet.has(orb.id);
-      if (!isVisibleUnderSpoilerMode(spoilerSafe, orb.spoilerLevel, has)) {
-        hiddenCount++;
-        return false;
-      }
-      return true;
-    });
-    const knownOrbIds = new Set(CATALOG.orbs.map((o) => o.id));
-    const customOrbs = save.persistent.orbs.filter((id) => !knownOrbIds.has(id));
-    return { rows, hiddenCount, customOrbs };
-  }, [orbSet, spoilerSafe, save.persistent.orbs]);
-
-  // Persistent flags view (non-action, non-perk_picked)
-  const flagState = useMemo(() => {
-    let hiddenCount = 0;
-    const rows = CATALOG.flags.filter((fl) => {
-      const has = flagSet.has(fl.id);
-      if (!isVisibleUnderSpoilerMode(spoilerSafe, fl.spoilerLevel, has)) {
-        hiddenCount++;
-        return false;
-      }
-      if (flagCategory !== 'all' && fl.category !== flagCategory) return false;
-      if (filterMode === 'discovered' && !has) return false;
-      if (filterMode === 'missing' && has) return false;
-      if (
-        q &&
-        !fl.id.toLowerCase().includes(q) &&
-        !fl.label.toLowerCase().includes(q) &&
-        !fl.description.toLowerCase().includes(q)
-      ) {
-        return false;
-      }
-      return true;
-    });
-    const customFlags = save.persistent.flags.filter(
-      (f) => !f.startsWith('action_') && !f.startsWith('perk_picked_') && !FLAG_BY_ID.has(f),
-    );
-    return { rows, hiddenCount, customFlags };
-  }, [flagSet, spoilerSafe, flagCategory, filterMode, q, save.persistent.flags]);
-
+  };
+  const isOrb = subTab === 'orbs';
+  const custom = isOrb ? customOrb : customFlag;
+  const setCustom = isOrb ? setCustomOrb : setCustomFlag;
+  const customId = custom.trim();
+  const countInput = (
+    label: string,
+    value: number,
+    set: (next: number) => void,
+    disabled = false,
+  ) => (
+    <input
+      type="number"
+      aria-label={label}
+      min="0"
+      value={value}
+      disabled={disabled}
+      onChange={(e) => set(Math.max(0, Number(e.target.value)))}
+    />
+  );
   return (
-    <div>
-      <div className="subtabs">
-        <button
-          type="button"
-          className={subTab === 'spells' ? 'active' : ''}
-          onClick={() => setSubTab('spells')}
-        >
-          Spells ({CATALOG.spells.length})
-        </button>
-        <button
-          type="button"
-          className={subTab === 'perks' ? 'active' : ''}
-          onClick={() => setSubTab('perks')}
-        >
-          Perks ({CATALOG.perks.length})
-        </button>
-        <button
-          type="button"
-          className={subTab === 'enemies' ? 'active' : ''}
-          onClick={() => setSubTab('enemies')}
-        >
-          Enemies ({CATALOG.enemies.filter((e) => e.inProgressMenu).length} Progress)
-        </button>
-        <button
-          type="button"
-          className={subTab === 'orbs' ? 'active' : ''}
-          onClick={() => setSubTab('orbs')}
-        >
-          Orbs ({save.persistent.orbs.length})
-        </button>
-        <button
-          type="button"
-          className={subTab === 'flags' ? 'active' : ''}
-          onClick={() => setSubTab('flags')}
-        >
-          Flags &amp; Unlocks ({save.persistent.flags.length} total)
-        </button>
-      </div>
-
-      <div className="card">
-        <div className="row-between" style={{ marginBottom: 12 }}>
-          <div className="row">
-            {subTab !== 'orbs' && (
-              <>
-                <input
-                  type="search"
-                  placeholder="Filter by name or ID..."
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  style={{ minWidth: 240 }}
-                />
-                <select
-                  value={filterMode}
-                  onChange={(e) => setFilterMode(e.target.value as 'all' | 'discovered' | 'missing')}
-                >
-                  <option value="all">All Visible</option>
-                  <option value="discovered">Discovered / Set</option>
-                  <option value="missing">Not Yet Discovered</option>
-                </select>
-              </>
-            )}
-            {subTab === 'enemies' && (
-              <label className="row" style={{ fontSize: '0.84rem' }}>
-                <input
-                  type="checkbox"
-                  checked={progressEnemiesOnly}
-                  onChange={(e) => setProgressEnemiesOnly(e.target.checked)}
-                />
-                Progress-screen enemies only
-              </label>
-            )}
-            {subTab === 'flags' && (
-              <select value={flagCategory} onChange={(e) => setFlagCategory(e.target.value)}>
-                <option value="all">All Categories</option>
-                <option value="spell_unlock">Spell Unlocks</option>
-                <option value="orb_progress">Orb Progress</option>
-                <option value="progress">Milestones</option>
-                <option value="boss">Boss Flags</option>
-                <option value="essence">Essences</option>
-                <option value="secret">Secrets</option>
-                <option value="misc">Misc</option>
-              </select>
-            )}
-          </div>
-
-          {subTab === 'spells' && !spoilerSafe && (
-            <div className="row">
-              <button
-                type="button"
-                onClick={() =>
-                  onMutate((prev) => {
-                    const s = new Set(prev.persistent.flags);
-                    for (const sp of CATALOG.spells) {
-                      s.add(sp.flag);
-                      if (sp.requiresFlag) s.add(sp.requiresFlag);
-                    }
-                    return { ...prev, persistent: { ...prev.persistent, flags: Array.from(s).sort() } };
-                  })
-                }
-              >
-                Unlock &amp; Discover All Spells
-              </button>
-            </div>
-          )}
-
-          {subTab === 'perks' && !spoilerSafe && (
+    <>
+      <div ref={top} />
+      <div className="catalog-controls">
+        <nav className="subtabs" aria-label="Progress categories">
+          {(['spells', 'perks', 'enemies', 'orbs', 'flags'] as const).map((key) => (
             <button
-              type="button"
-              onClick={() =>
-                onMutate((prev) => {
-                  const s = new Set(prev.persistent.flags);
-                  for (const pk of CATALOG.perks) s.add(pk.flag);
-                  return { ...prev, persistent: { ...prev.persistent, flags: Array.from(s).sort() } };
-                })
-              }
+              key={key}
+              aria-current={subTab === key ? 'page' : undefined}
+              onClick={() => {
+                setSubTab(key);
+                reset();
+              }}
             >
-              Discover All Perks
+              {key[0].toUpperCase() + key.slice(1)}
+            </button>
+          ))}
+        </nav>
+        <div className="toolbar">
+          <label className="search">
+            <Search />
+            <input
+              type="search"
+              aria-label="Search catalog"
+              placeholder={`Search ${subTab} by name or ID`}
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+          </label>
+          <select
+            aria-label="Filter by status"
+            value={filterMode}
+            onChange={(e) => setFilterMode(e.target.value as typeof filterMode)}
+          >
+            <option value="all">All {subTab}</option>
+            <option value="discovered">
+              {isOrb ? 'Collected' : subTab === 'flags' ? 'Set' : 'Discovered'}
+            </option>
+            <option value="missing">Missing</option>
+          </select>
+          {subTab === 'enemies' && (
+            <label className="row">
+              <input
+                type="checkbox"
+                checked={progressEnemiesOnly}
+                onChange={(e) => setProgressEnemiesOnly(e.target.checked)}
+              />
+              Progress screen only
+            </label>
+          )}
+          {subTab === 'flags' && (
+            <select
+              aria-label="Category"
+              value={flagCategory}
+              onChange={(e) => setFlagCategory(e.target.value)}
+            >
+              <option value="all">All categories</option>
+              {Array.from(new Set(flags.map((f) => f.category)))
+                .sort()
+                .map((category) => (
+                  <option key={category} value={category}>
+                    {category.replaceAll('_', ' ')}
+                  </option>
+                ))}
+            </select>
+          )}
+          {(subTab === 'spells' || subTab === 'perks') && (
+            <button onClick={bulkDiscover}>
+              {subTab === 'spells' ? 'Unlock & discover all' : 'Discover all perks'}
             </button>
           )}
         </div>
-
-        {subTab === 'spells' && (
-          <>
-            {spellState.hiddenCount > 0 && (
-              <p className="muted" style={{ fontSize: '0.82rem', marginTop: 0 }}>
-                Spoiler-Safe Mode is hiding {spellState.hiddenCount} undiscovered unlockable spells.
-                Turn off Spoiler-Safe Mode in the top bar to reveal them.
-              </p>
-            )}
-            <div className="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Seen</th>
-                    <th>Unlock</th>
-                    <th>Spell</th>
-                    <th>Type</th>
-                    <th>Mana</th>
-                    <th>Cast Count</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {spellState.rows.map((sp) => {
-                    const seen = flagSet.has(sp.flag);
-                    const unlocked = sp.requiresFlag ? flagSet.has(sp.requiresFlag) : true;
-                    const count = save.gameStats?.keyValueStats[sp.flag] ?? 0;
-                    return (
-                      <tr key={sp.id}>
-                        <td>
-                          <input
-                            type="checkbox"
-                            checked={seen}
-                            onChange={(e) => toggleFlag(sp.flag, e.target.checked)}
-                          />
-                        </td>
-                        <td>
-                          {sp.requiresFlag ? (
-                            <input
-                              type="checkbox"
-                              checked={unlocked}
-                              title={`Flag: ${sp.requiresFlag}`}
-                              onChange={(e) => toggleFlag(sp.requiresFlag!, e.target.checked)}
-                            />
-                          ) : (
-                            <span className="muted">—</span>
-                          )}
-                        </td>
-                        <td>
-                          <div className="row" style={{ flexWrap: 'nowrap', alignItems: 'flex-start' }}>
-                            <AssetIcon
-                              kind="spell"
-                              spritePath={sp.sprite}
-                              fallbackId={sp.id}
-                              alt={sp.name}
-                              size={24}
-                              localSprites={localSprites}
-                            />
-                            <div>
-                              <strong>{sp.name}</strong>{' '}
-                              <span className="muted mono">{sp.id}</span>
-                              {sp.description && (
-                                <div className="muted" style={{ fontSize: '0.76rem' }}>
-                                  {sp.description}
-                                </div>
-                              )}
-                            </div>
-                          </div>
-                        </td>
-                        <td>
-                          <span className="badge">{sp.type}</span>
-                        </td>
-                        <td>{sp.mana}</td>
-                        <td>
-                          <input
-                            type="number"
-                            min={0}
-                            value={count}
-                            disabled={!save.gameStats}
-                            onChange={(e) => setKeyValueStat(sp.flag, Number(e.target.value) || 0)}
-                            style={{ width: 84 }}
-                          />
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          </>
-        )}
-
-        {subTab === 'perks' && (
-          <>
-            {perkState.hiddenCount > 0 && (
-              <p className="muted" style={{ fontSize: '0.82rem', marginTop: 0 }}>
-                Spoiler-Safe Mode is hiding {perkState.hiddenCount} undiscovered special perks.
-              </p>
-            )}
-            <div className="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Seen</th>
-                    <th>Perk</th>
+      </div>
+      {(isOrb || subTab === 'flags') && (
+        <form
+          className="row custom"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!customId) return;
+            if (isOrb) {
+              if (!orbSet.has(customId)) toggleOrb(customId);
+            } else toggleFlag(customId, true);
+            setCustom('');
+            reset();
+          }}
+        >
+          <input
+            placeholder={isOrb ? 'Custom orb ID' : 'Custom flag ID'}
+            value={custom}
+            onChange={(e) => setCustom(e.target.value)}
+          />
+          <button disabled={!customId || (isOrb ? orbSet : flagSet).has(customId)}>
+            <Plus />
+            {isOrb ? 'Add orb' : 'Add flag'}
+          </button>
+        </form>
+      )}
+      <p className="result-count" role="status">
+        {rows.length}{' '}
+        {rows.length === 1 ? (subTab === 'enemies' ? 'enemy' : subTab.slice(0, -1)) : subTab}
+      </p>
+      {!rows.length ? (
+        <div className="empty">
+          <h2>No matching {subTab}</h2>
+          <button onClick={reset}>Clear filters</button>
+        </div>
+      ) : isOrb ? (
+        <div className="orb-list">
+          {visibleOrbs.map((o) => (
+            <label key={o.id}>
+              <input type="checkbox" checked={orbSet.has(o.id)} onChange={() => toggleOrb(o.id)} />
+              <span>
+                {o.label}
+                <small className="mono">orbs_new/{o.id}</small>
+              </span>
+            </label>
+          ))}
+        </div>
+      ) : (
+        <div
+          className="table-wrap catalog"
+          key={subTab + filterMode + search + flagCategory + progressEnemiesOnly}
+        >
+          {(subTab === 'spells' || subTab === 'perks') && (
+            <table>
+              <thead>
+                <tr>
+                  <th>{subTab === 'spells' ? 'Spell' : 'Perk'}</th>
+                  {subTab === 'spells' ? (
+                    <>
+                      <th>Type</th>
+                      <th>Mana</th>
+                      <th>Unlocked</th>
+                    </>
+                  ) : (
                     <th>Stackable</th>
-                    <th>Pickup Count</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {perkState.rows.map((pk) => {
-                    const seen = flagSet.has(pk.flag);
-                    const count = save.gameStats?.keyValueStats[pk.flag] ?? 0;
-                    return (
-                      <tr key={pk.id}>
-                        <td>
-                          <input
-                            type="checkbox"
-                            checked={seen}
-                            onChange={(e) => toggleFlag(pk.flag, e.target.checked)}
+                  )}
+                  <th>Seen</th>
+                  <th>{subTab === 'spells' ? 'Casts' : 'Picks'}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {visibleItems.map((item) => {
+                  const requirement = 'requiresFlag' in item ? item.requiresFlag : null;
+                  return (
+                    <tr key={item.id}>
+                      <td>
+                        <div className="item">
+                          <AssetIcon
+                            kind={subTab === 'spells' ? 'spell' : 'perk'}
+                            spritePath={item.sprite}
+                            fallbackId={item.id}
+                            alt={item.name}
+                            localSprites={localSprites}
                           />
-                        </td>
-                        <td>
-                          <div className="row" style={{ flexWrap: 'nowrap', alignItems: 'flex-start' }}>
-                            <AssetIcon
-                              kind="perk"
-                              spritePath={pk.sprite}
-                              fallbackId={pk.id}
-                              alt={pk.name}
-                              size={24}
-                              localSprites={localSprites}
-                            />
-                            <div>
-                              <strong>{pk.name}</strong>{' '}
-                              <span className="muted mono">{pk.id}</span>
-                              {pk.description && (
-                                <div className="muted" style={{ fontSize: '0.76rem' }}>
-                                  {pk.description}
-                                </div>
-                              )}
-                            </div>
+                          <div>
+                            <strong>{item.name}</strong> <code>{item.id}</code>
+                            <small>{item.description}</small>
                           </div>
-                        </td>
-                        <td>
-                          <span className="badge">{pk.stackable}</span>
-                        </td>
-                        <td>
-                          <input
-                            type="number"
-                            min={0}
-                            value={count}
-                            disabled={!save.gameStats}
-                            onChange={(e) => setKeyValueStat(pk.flag, Number(e.target.value) || 0)}
-                            style={{ width: 84 }}
-                          />
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          </>
-        )}
-
-        {subTab === 'enemies' && (
-          <>
-            {enemyState.hiddenCount > 0 && (
-              <p className="muted" style={{ fontSize: '0.82rem', marginTop: 0 }}>
-                Spoiler-Safe Mode is hiding {enemyState.hiddenCount} undiscovered secret/boss enemies.
-              </p>
-            )}
-            <div className="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Enemy</th>
-                    <th>HP</th>
-                    <th>Times Slain (Enemy Deaths)</th>
-                    <th>Killed Player</th>
-                    <th>Player Direct Kills</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {enemyState.rows.map((en) => {
-                    const st = save.enemyStats[en.id];
-                    return (
-                      <tr key={en.id}>
-                        <td>
-                          <div className="row" style={{ flexWrap: 'nowrap' }}>
-                            <AssetIcon
-                              kind="enemy"
-                              spritePath={en.sprite}
-                              fallbackId={en.id}
-                              alt={en.name}
-                              size={24}
-                              localSprites={localSprites}
-                            />
-                            <div>
-                              <strong>{en.name}</strong>{' '}
-                              <span className="muted mono">{en.id}</span>
-                            </div>
-                          </div>
-                        </td>
-                        <td>{en.hp ?? '—'}</td>
-                        <td>
-                          <input
-                            type="number"
-                            min={0}
-                            value={st?.deaths ?? 0}
-                            onChange={(e) =>
-                              updateEnemyStat(en.id, { deaths: Math.max(0, Number(e.target.value) || 0) })
-                            }
-                            style={{ width: 86 }}
-                          />
-                        </td>
-                        <td>
-                          <input
-                            type="number"
-                            min={0}
-                            value={st?.kills ?? 0}
-                            onChange={(e) =>
-                              updateEnemyStat(en.id, { kills: Math.max(0, Number(e.target.value) || 0) })
-                            }
-                            style={{ width: 86 }}
-                          />
-                        </td>
-                        <td>
-                          <input
-                            type="number"
-                            min={0}
-                            value={st?.playerKills ?? 0}
-                            onChange={(e) =>
-                              updateEnemyStat(en.id, {
-                                playerKills: Math.max(0, Number(e.target.value) || 0),
-                              })
-                            }
-                            style={{ width: 86 }}
-                          />
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          </>
-        )}
-
-        {subTab === 'orbs' && (
-          <div>
-            {orbState.hiddenCount > 0 && (
-              <p className="muted" style={{ fontSize: '0.82rem', marginTop: 0 }}>
-                Spoiler-Safe Mode is hiding {orbState.hiddenCount} undiscovered secret orb slots.
-              </p>
-            )}
-            <div className="grid-3" style={{ marginBottom: 14 }}>
-              {orbState.rows.map((orb) => {
-                const collected = orbSet.has(orb.id);
-                return (
-                  <label key={orb.id} className="stat-tile row" style={{ cursor: 'pointer' }}>
-                    <input
-                      type="checkbox"
-                      checked={collected}
-                      onChange={() => toggleOrb(orb.id)}
-                    />
-                    <span>
-                      <strong>{orb.label}</strong>
-                      <div className="muted mono" style={{ fontSize: '0.74rem' }}>
-                        orbs_new/{orb.id}
-                      </div>
-                    </span>
-                  </label>
-                );
-              })}
-            </div>
-
-            {orbState.customOrbs.length > 0 && (
-              <div style={{ marginBottom: 12 }}>
-                <div className="muted" style={{ fontSize: '0.82rem', marginBottom: 6 }}>
-                  Additional / NG+ Orb IDs in save:
-                </div>
-                <div className="row">
-                  {orbState.customOrbs.map((id) => (
-                    <span key={id} className="spell-pill">
-                      <span className="mono">Orb #{id}</span>
-                      <button
-                        type="button"
-                        className="danger"
-                        onClick={() => toggleOrb(id)}
-                        style={{ padding: '1px 5px' }}
-                      >
-                        ×
-                      </button>
-                    </span>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            <div className="row">
-              <input
-                type="text"
-                placeholder="Add custom orb ID (e.g. 128)"
-                value={customOrb}
-                onChange={(e) => setCustomOrb(e.target.value)}
-              />
-              <button
-                type="button"
-                onClick={() => {
-                  const id = customOrb.trim();
-                  if (!id) return;
-                  if (!orbSet.has(id)) toggleOrb(id);
-                  setCustomOrb('');
-                }}
-              >
-                + Add Orb ID
-              </button>
-            </div>
-          </div>
-        )}
-
-        {subTab === 'flags' && (
-          <div>
-            {flagState.hiddenCount > 0 && (
-              <p className="muted" style={{ fontSize: '0.82rem', marginTop: 0 }}>
-                Spoiler-Safe Mode is hiding {flagState.hiddenCount} undiscovered persistent flags,
-                unlocks, and milestones. Turn off Spoiler-Safe Mode in the top bar to reveal and
-                edit all of them.
-              </p>
-            )}
-            <div className="table-wrap" style={{ marginBottom: 12 }}>
-              <table>
-                <thead>
-                  <tr>
-                    <th>Set</th>
-                    <th>Flag ID</th>
-                    <th>Category</th>
-                    <th>Details</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {flagState.rows.map((fl) => (
-                    <tr key={fl.id}>
-                      <td>
-                        <input
-                          type="checkbox"
-                          checked={flagSet.has(fl.id)}
-                          onChange={(e) => toggleFlag(fl.id, e.target.checked)}
-                        />
-                      </td>
-                      <td className="mono">{fl.id}</td>
-                      <td>
-                        <span className="badge">{fl.category}</span>
-                      </td>
-                      <td>
-                        <strong>{fl.label}</strong>
-                        <div className="muted" style={{ fontSize: '0.76rem' }}>
-                          {fl.description}
                         </div>
                       </td>
-                    </tr>
-                  ))}
-                  {flagState.customFlags.map((fid) => (
-                    <tr key={fid}>
-                      <td>
+                      {'type' in item ? (
+                        <>
+                          <td data-label="Type">{typeName(item.type)}</td>
+                          <td data-label="Mana">{item.mana}</td>
+                          <td data-label="Unlocked">
+                            {requirement ? (
+                              <input
+                                type="checkbox"
+                                title={requirement}
+                                aria-label={`Unlock ${item.name}`}
+                                checked={flagSet.has(requirement)}
+                                onChange={() => toggleFlag(requirement)}
+                              />
+                            ) : (
+                              '—'
+                            )}
+                          </td>
+                        </>
+                      ) : (
+                        <td data-label="Stackable">{item.stackable}</td>
+                      )}
+                      <td data-label="Seen">
                         <input
                           type="checkbox"
-                          checked={true}
-                          onChange={() => toggleFlag(fid, false)}
+                          aria-label={`Seen ${item.name}`}
+                          checked={flagSet.has(item.flag)}
+                          onChange={() => toggleFlag(item.flag)}
                         />
                       </td>
-                      <td className="mono">{fid}</td>
-                      <td>
-                        <span className="badge">custom / mod</span>
+                      <td data-label={subTab === 'spells' ? 'Casts' : 'Picks'}>
+                        {countInput(
+                          `Count for ${item.name}`,
+                          save.gameStats?.keyValueStats[item.flag] ?? 0,
+                          (v) => setKeyValueStat(item.flag, v),
+                          !save.gameStats,
+                        )}
                       </td>
-                      <td className="muted">Present in save</td>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-
-            <div className="row">
-              <input
-                type="text"
-                placeholder="Add custom persistent flag ID..."
-                value={customFlag}
-                onChange={(e) => setCustomFlag(e.target.value)}
-                style={{ minWidth: 260 }}
-              />
-              <button
-                type="button"
-                onClick={() => {
-                  const id = customFlag.trim();
-                  if (!id) return;
-                  toggleFlag(id, true);
-                  setCustomFlag('');
-                }}
-              >
-                + Add Flag
-              </button>
-            </div>
-          </div>
-        )}
-      </div>
-    </div>
+                  );
+                })}
+              </tbody>
+            </table>
+          )}
+          {subTab === 'enemies' && (
+            <table>
+              <thead>
+                <tr>
+                  <th>Enemy</th>
+                  <th>HP</th>
+                  <th>Times slain</th>
+                  <th>Killed player</th>
+                  <th>Direct kills</th>
+                </tr>
+              </thead>
+              <tbody>
+                {enemies.map((enemy) => (
+                  <tr key={enemy.id}>
+                    <td>
+                      <div className="item">
+                        <AssetIcon
+                          kind="enemy"
+                          spritePath={enemy.sprite}
+                          fallbackId={enemy.id}
+                          alt={enemy.name}
+                          localSprites={localSprites}
+                        />
+                        <div>
+                          <strong>{enemy.name}</strong> <code>{enemy.id}</code>
+                        </div>
+                      </div>
+                    </td>
+                    <td data-label="HP">{enemy.hp ?? '—'}</td>
+                    {(
+                      [
+                        ['deaths', 'Times slain'],
+                        ['kills', 'Killed player'],
+                        ['playerKills', 'Direct kills'],
+                      ] as const
+                    ).map(([key, label]) => (
+                      <td data-label={label} key={key}>
+                        {countInput(
+                          `${enemy.name} ${label}`,
+                          save.enemyStats[enemy.id]?.[key] ?? 0,
+                          (v) => updateEnemyStat(enemy.id, { [key]: v }),
+                        )}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+          {subTab === 'flags' && (
+            <table>
+              <thead>
+                <tr>
+                  <th>Persistent flag</th>
+                  <th>Category</th>
+                  <th>Set</th>
+                </tr>
+              </thead>
+              <tbody>
+                {visibleFlags.map((f) => (
+                  <tr key={f.id}>
+                    <td>
+                      <strong>{f.label}</strong> {f.id !== f.label && <code>{f.id}</code>}
+                      <small>{f.description}</small>
+                    </td>
+                    <td data-label="Category">{f.category.replaceAll('_', ' ')}</td>
+                    <td data-label="Set">
+                      <input
+                        type="checkbox"
+                        aria-label={`Set ${f.id}`}
+                        checked={flagSet.has(f.id)}
+                        onChange={() => toggleFlag(f.id)}
+                      />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      )}
+    </>
   );
 }
