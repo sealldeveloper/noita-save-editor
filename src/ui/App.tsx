@@ -242,7 +242,8 @@ function Feedback({ ws }: { ws: NoitaWorkspaceController }) {
       ws.busy ||
       ws.error ||
       !ws.statusMessage ||
-      ws.statusMessage.startsWith('Loaded synthetic')
+      ws.statusMessage.startsWith('Loaded synthetic') ||
+      ws.statusMessage.startsWith('Scanned ')
     ) {
       setNotice('');
       return;

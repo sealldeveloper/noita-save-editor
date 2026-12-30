@@ -55,7 +55,17 @@ export function DropZone({
     try {
       const files = await collectFiles(e.dataTransfer);
       if (!files.length) ws.setError('No files found. Choose your save00 folder or a ZIP archive.');
-      else await ws.loadFromFileList(files, source);
+      else if (source === 'recovery' && files.length > 1) {
+        // A ZIP must reach the save loader on its own, even if logs were dropped with it.
+        const archive = files.find((file) => /\.zip$/i.test(file.name));
+        const logs = files.filter((file) => /\.(txt|log)$/i.test(file.name));
+        if (archive && logs.length === files.length - 1) {
+          await ws.addRecoveryLogs(logs);
+          await ws.loadFromFileList([archive], source);
+        } else {
+          await ws.loadFromFileList(files, source);
+        }
+      } else await ws.loadFromFileList(files, source);
     } catch {
       ws.setError('Could not read the dropped files. Try the folder or ZIP picker.');
     } finally {
@@ -86,7 +96,7 @@ export function DropZone({
       {compact ? (
         <h2>Save {source === 'mergeA' ? 'A' : 'B'}</h2>
       ) : source === 'recovery' ? (
-        <h1>Open a save to recover</h1>
+        <h1>Recover a run</h1>
       ) : (
         <h1>Open a save</h1>
       )}
@@ -97,8 +107,8 @@ export function DropZone({
           'Drop your save here'
         ) : source === 'recovery' ? (
           <>
-            Drop your <code>save00</code> folder or ZIP archive (plus optional{' '}
-            <code>logger.txt</code> / <code>ew_log.txt</code>)
+            Drop a <code>save00</code> folder or ZIP to check for Entangled Worlds issues and find
+            Holy Mountain landing sites.
           </>
         ) : (
           <>
@@ -127,6 +137,11 @@ export function DropZone({
       {source === 'editor' && (
         <button className="link demo" disabled={busy} onClick={ws.loadDemo}>
           Try a demo save <ArrowRight />
+        </button>
+      )}
+      {source === 'recovery' && (
+        <button className="link demo" disabled={busy} onClick={ws.loadDemoForRecovery}>
+          Try a demo run <ArrowRight />
         </button>
       )}
       <input ref={folder} type="file" multiple webkitdirectory="" hidden onChange={select} />
