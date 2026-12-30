@@ -1,0 +1,92 @@
+# Noita Save Editor & 2-PC Save Merger
+
+A comprehensive, 100% client-side web application for editing **Noita** (`save00`) saves and merging progress across two computers (e.g., Desktop + Laptop / Steam Deck) without relying on Steam Cloud.
+
+**Live site:** `https://sealldeveloper.github.io/noita-save-editor/`
+
+All parsing, encryption/decryption, compression, editing, merging, and ZIP/folder export run entirely locally in your browser — your save files are never uploaded anywhere.
+
+## Features
+
+### Comprehensive Save Editor
+- **Native `.salakieli` AES-128-CTR support**: Decrypts and re-encrypts `stats/_stats.salakieli`, `stats/_streaks.salakieli`, `session_numbers.salakieli`, `magic_numbers.salakieli`, `player.salakieli`, and `world_state.salakieli` directly in the browser using Web Crypto API.
+- **Native `mod_settings.bin` FastLZ + binary support**: Decompresses, parses, edits, merges, and re-compresses Noita's binary mod settings file (`bool`, `number`, `string`).
+- **Complete official game catalog & sprites**: Built-in catalog of all **483** spells, **152** perks, **412** enemies (including all **185** Progress-screen enemies), **466** materials, **136+** persistent unlock/milestone/secret flags, and **34+** orb slots (Main + Parallel Worlds + custom NG+ IDs), with automatic Noita Wiki icon loading and optional client-side `data.wak` local sprite extraction.
+- **Spoiler-Safe Mode (ON by default)**: Automatically hides undiscovered secret flags, unlockable spells, special perks, secret/boss enemies, and hidden orb slots until you explicitly turn it off.
+- **Active Run Editor**: Edit HP / Max HP (auto-converted from Noita's `1/25` internal scale), gold / infinite gold, coordinates + teleport presets, damage multipliers, equipped wands (stats, shuffle, always-casts, spells, charges), inventory spells, flasks/pouches, fungal shifts, run flags, Lua globals, session/NG+ numbers, and optional terrain (`world/`) clearing.
+- **Stats, Bones & Sessions**: Edit global/highest/prev-best/session lifetime stats, streaks, per-enemy kill/death tables, daily run lock, run history (`stats/sessions/`), and ghost wands (`persistent/bones_new/`).
+- **Lossless passthrough**: Untouched binary files, terrain chunks (`world/*`), and unknown files are preserved byte-for-byte on export.
+
+### Two-PC Save Merger
+- Load **Save A (PC 1)** and **Save B (PC 2)** from folders or `.zip` archives.
+- Independently configure merge strategies per section:
+  - **Persistent flags & orbs**: Union (keep everything unlocked on either PC), A only, or B only.
+  - **Ghost wands (`bones_new`)**: Union with structural deduplication (plus configurable wand cap), Union All, A only, or B only.
+  - **Progress counters, Global stats & Per-enemy stats**: **Sum** (separate sessions) or **Max** (avoid double-counting when both PCs branched from a shared backup), or A/B only.
+  - **Personal bests (`highest` / `prev_best`)**: Max per field.
+  - **Run history (`stats/sessions/`)**: Union deduplicated by session timestamp.
+  - **Active run & terrain (`player` + `world_state` + `world/`)**: Choose PC A's run, PC B's run, or Fresh Run (keeping all merged persistent progress without corrupting world chunks).
+  - **Mods (`mod_config.xml` & `mod_settings.bin`)**: Union preferring A or B, or A/B only.
+- Export the merged result directly as `save00-merged.zip`, write directly to a folder, or open it in the Editor for fine-tuning.
+
+---
+
+## Architecture & UI Redesign Handoff Guide
+
+This repository cleanly separates the **save engine** from the **UI layer** so a UI-focused agent or developer can completely redesign the interface without touching any binary/XML/merge logic:
+
+```text
+src/
+  core/                    <-- Pure, UI-agnostic TypeScript save & merge engine (DO NOT rewrite for UI changes)
+    types.ts               <-- All data models (NoitaSave, WandData, MergeOptions, etc.)
+    salakieli.ts           <-- Web Crypto AES-128-CTR decrypt/encrypt
+    fastlz.ts              <-- FastLZ level 1/2 decompressor & level 1 compressor
+    modSettings.ts         <-- mod_settings.bin binary parser & serializer
+    xml.ts                 <-- Dependency-free XML parser & serializer
+    catalog.ts             <-- Typed game catalog + spoiler-safe filter helpers
+    assets.ts              <-- Noita Wiki icon resolver + optional local browser data.wak sprite extractor
+    parsers/
+      persistent.ts        <-- Wands, spells, bones_new XML
+      stats.ts             <-- _stats.salakieli, _streaks.salakieli, stats_*.xml, sessions
+      activeRun.ts         <-- player.xml, world_state.xml, session_numbers.salakieli, flasks, fungal shifts
+      mods.ts              <-- mod_config.xml
+    saveArchive.ts         <-- Folder/ZIP import & export + synthetic demo save factory
+    merger.ts              <-- Two-PC save merger engine
+    index.ts               <-- Single barrel export for all core APIs
+  data/
+    catalog.json           <-- Official Noita spells/perks/enemies/materials/flags/orbs catalog
+  state/
+    useNoitaWorkspace.ts   <-- React state & action hook bridging src/core/ and src/ui/
+  ui/                      <-- ALL UI PRESENTATION LIVES HERE (safe to redesign freely!)
+    App.tsx                <-- Main shell & layout
+    styles.css             <-- Theme & styles
+    components/
+      DropZone.tsx
+      AssetIcon.tsx
+      OverviewPanel.tsx
+      ProgressPanel.tsx
+      ActiveRunPanel.tsx
+      StatsPanel.tsx
+      BonesPanel.tsx
+      ModsPanel.tsx
+      RawFilesPanel.tsx
+      MergerPanel.tsx
+      WandEditorCard.tsx
+```
+
+To redesign the UI, you only need to modify files under **`src/ui/`** (and optionally add styling libraries) while consuming **`useNoitaWorkspace()`** from `src/state/useNoitaWorkspace.ts` and exported types/helpers from `src/core`.
+
+## Development
+
+```bash
+npm install
+npm run dev        # Start Vite dev server
+npm run typecheck  # Strict TypeScript check
+npm test           # Run Vitest suite
+npm run build      # Production build (dist/)
+```
+
+## Save Locations
+
+- **Windows**: `%USERPROFILE%\AppData\LocalLow\Nolla_Games_Noita\save00`
+- **Linux (Steam Proton)**: `<SteamLibrary>/steamapps/compatdata/881100/pfx/drive_c/users/steamuser/AppData/LocalLow/Nolla_Games_Noita/save00`
