@@ -7,6 +7,7 @@ import {
   Files,
   Folder,
   GitMerge,
+  HeartPulse,
   Images,
   LayoutDashboard,
   LockKeyhole,
@@ -31,6 +32,7 @@ import { BonesPanel } from './components/BonesPanel';
 import { ModsPanel } from './components/ModsPanel';
 import { RawFilesPanel } from './components/RawFilesPanel';
 import { MergerPanel } from './components/MergerPanel';
+import { RecoveryPanel } from './components/RecoveryPanel';
 import { ExportActions } from './components/ExportActions';
 
 const sections = {
@@ -55,7 +57,7 @@ function Header({ ws }: { ws: NoitaWorkspaceController }) {
           Noita <span>Save Editor</span>
         </div>
         <nav className="modes" aria-label="Workspace">
-          {(['editor', 'merger'] as const).map((mode) => (
+          {(['editor', 'merger', 'recovery'] as const).map((mode) => (
             <button
               key={mode}
               aria-current={ws.mode === mode ? 'page' : undefined}
@@ -70,10 +72,15 @@ function Header({ ws }: { ws: NoitaWorkspaceController }) {
                   <FilePenLine />
                   Editor
                 </>
-              ) : (
+              ) : mode === 'merger' ? (
                 <>
                   <GitMerge />
                   Merge saves
+                </>
+              ) : (
+                <>
+                  <HeartPulse />
+                  Recover run
                 </>
               )}
             </button>
@@ -290,6 +297,8 @@ export function App() {
       <Feedback ws={ws} />
       {ws.mode === 'merger' ? (
         <MergerPanel ws={ws} />
+      ) : ws.mode === 'recovery' ? (
+        <RecoveryPanel ws={ws} />
       ) : ws.save ? (
         <Editor ws={ws} save={ws.save} />
       ) : (

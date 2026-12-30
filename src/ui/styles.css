@@ -1669,3 +1669,111 @@ td.mod-value {
     content: 'To';
   }
 }
+
+/* Save Uncorruptor / Recovery panel */
+.recovery .recovery-summary .stat-tile {
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.recovery .recovery-summary .stat-tile strong {
+  font-size: 14px;
+}
+.recovery-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 14px;
+  margin-top: 10px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.recovery-check input[type='checkbox'] {
+  margin-top: 2px;
+}
+.recovery-check strong {
+  display: block;
+  font-size: 14px;
+  color: var(--text);
+}
+.recovery-check small {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+}
+.recovery-relocate-box {
+  margin-top: 14px;
+  padding: 14px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.terrain-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.terrain-preview canvas {
+  width: 100%;
+  max-width: 480px;
+  aspect-ratio: 160 / 72;
+  image-rendering: pixelated;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: #16171b;
+}
+.terrain-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.terrain-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.terrain-legend i {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+}
+.recovery-logs {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 12px;
+}
+.recovery-log-item {
+  padding: 10px 12px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.recovery-log-item ul,
+.recovery-issues,
+.recovery-steps ol {
+  margin: 8px 0 0;
+  padding-left: 18px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.recovery-steps {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+.recovery-steps h3 {
+  margin-bottom: 6px;
+  font-size: 13px;
+}
+.recovery-steps li + li {
+  margin-top: 4px;
+}

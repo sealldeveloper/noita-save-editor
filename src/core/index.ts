@@ -11,3 +11,4 @@ export * from './parsers/activeRun';
 export * from './parsers/mods';
 export * from './saveArchive';
 export * from './merger';
+export * from './recovery';

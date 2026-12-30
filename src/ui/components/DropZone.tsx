@@ -32,7 +32,7 @@ async function collectFiles(transfer: DataTransfer) {
   return files;
 }
 
-type Source = 'editor' | 'mergeA' | 'mergeB';
+type Source = 'editor' | 'mergeA' | 'mergeB' | 'recovery';
 export function DropZone({
   ws,
   source = 'editor',
@@ -40,7 +40,7 @@ export function DropZone({
   ws: NoitaWorkspaceController;
   source?: Source;
 }) {
-  const compact = source !== 'editor';
+  const compact = source === 'mergeA' || source === 'mergeB';
   const [over, setOver] = useState(false);
   const [reading, setReading] = useState(false);
   const folder = useRef<HTMLInputElement>(null);
@@ -83,12 +83,23 @@ export function DropZone({
       {!compact && (
         <img className="chest" src="./treasure-chest.png" width="72" height="52" alt="" />
       )}
-      {compact ? <h2>Save {source === 'mergeA' ? 'A' : 'B'}</h2> : <h1>Open a save</h1>}
+      {compact ? (
+        <h2>Save {source === 'mergeA' ? 'A' : 'B'}</h2>
+      ) : source === 'recovery' ? (
+        <h1>Open a save to recover</h1>
+      ) : (
+        <h1>Open a save</h1>
+      )}
       <p>
         {reading ? (
           'Reading files…'
         ) : over ? (
           'Drop your save here'
+        ) : source === 'recovery' ? (
+          <>
+            Drop your <code>save00</code> folder or ZIP archive (plus optional{' '}
+            <code>logger.txt</code> / <code>ew_log.txt</code>)
+          </>
         ) : (
           <>
             Drop your <code>save00</code> folder or ZIP archive here
@@ -113,7 +124,7 @@ export function DropZone({
           Open ZIP
         </button>
       </div>
-      {!compact && (
+      {source === 'editor' && (
         <button className="link demo" disabled={busy} onClick={ws.loadDemo}>
           Try a demo save <ArrowRight />
         </button>

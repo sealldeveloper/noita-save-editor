@@ -1,21 +1,38 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { unzipSync, zipSync } from 'fflate';
 import {
+  applyRecoveryPlan,
   buildLocalSpritePack,
+  createDemoRecoveryBundle,
   createDemoSave,
+  createRecommendedRecoveryPlan,
   DEFAULT_MERGE_OPTIONS,
   exportNoitaSaveToFiles,
   exportNoitaSaveToZip,
+  inspectRecoverySave,
   mergeNoitaSaves,
+  normalizeSaveFileMap,
   parseNoitaSaveFromFileList,
   parseNoitaSaveFromFiles,
   parseNoitaSaveFromZip,
+  parseRecoveryLogBytes,
   type LocalSpritePack,
   type MergeOptions,
   type MergeResult,
   type NoitaSave,
+  type RecoveryLog,
+  type RecoveryPlan,
+  type RecoveryScan,
 } from '../core';
 
-export type AppMode = 'editor' | 'merger';
+export type AppMode = 'editor' | 'merger' | 'recovery';
+export type LoadTarget = 'editor' | 'mergeA' | 'mergeB' | 'recovery';
+
+export interface RecoverySource {
+  label: string;
+  files: Map<string, Uint8Array>;
+  sharedConfig: Uint8Array | null;
+}
 export type EditorTab =
   | 'overview'
   | 'progress'
@@ -70,10 +87,214 @@ export function useNoitaWorkspace() {
   const [saveB, setSaveB] = useState<NoitaSave | null>(null);
   const [mergeOptions, setMergeOptions] = useState<MergeOptions>(DEFAULT_MERGE_OPTIONS);
 
+  // Save Uncorruptor / Recovery state
+  const [recoverySource, setRecoverySource] = useState<RecoverySource | null>(null);
+  const [recoveryScan, setRecoveryScan] = useState<RecoveryScan | null>(null);
+  const [recoveryPlan, setRecoveryPlan] = useState<RecoveryPlan>({
+    clear: false,
+    dedup: false,
+    relocate: false,
+    spot: 0,
+  });
+  const [recoveryLogs, setRecoveryLogs] = useState<RecoveryLog[]>([]);
+
   const mergePreview: MergeResult | null = useMemo(() => {
     if (!saveA || !saveB) return null;
     return mergeNoitaSaves(saveA, saveB, mergeOptions);
   }, [saveA, saveB, mergeOptions]);
+
+  const loadRecoveryFromMap = useCallback(
+    (rawMap: Map<string, Uint8Array>, label: string, extraLogs: RecoveryLog[] = []) => {
+      const { files, sharedConfig } = normalizeSaveFileMap(rawMap);
+      const detectedLogs: RecoveryLog[] = [...extraLogs];
+      for (const [k, v] of rawMap.entries()) {
+        const base = k.replace(/\\/g, '/').split('/').pop()?.toLowerCase() ?? '';
+        if (base === 'logger.txt' || base === 'ew_log.txt' || base.endsWith('.log')) {
+          detectedLogs.push(parseRecoveryLogBytes(base, v));
+        }
+      }
+      const scan = inspectRecoverySave(files);
+      setRecoverySource({ label, files, sharedConfig });
+      setRecoveryScan(scan);
+      setRecoveryPlan(createRecommendedRecoveryPlan(scan));
+      if (detectedLogs.length > 0) {
+        setRecoveryLogs((prev) => {
+          const map = new Map<string, RecoveryLog>();
+          for (const l of prev) map.set(l.name, l);
+          for (const l of detectedLogs) map.set(l.name, l);
+          return Array.from(map.values());
+        });
+      }
+      setStatusMessage(
+        `Scanned ${label}: ${scan.terrain.chunks} terrain chunks, ${scan.terrain.spots.length} landing spots`,
+      );
+    },
+    [],
+  );
+
+  const addRecoveryLogs = useCallback(async (fileList: FileList | File[]) => {
+    setBusy(true);
+    setError(null);
+    try {
+      const arr = Array.from(fileList);
+      const parsed: RecoveryLog[] = [];
+      for (const f of arr) {
+        const bytes = new Uint8Array(await f.arrayBuffer());
+        parsed.push(parseRecoveryLogBytes(f.name, bytes));
+      }
+      setRecoveryLogs((prev) => {
+        const map = new Map<string, RecoveryLog>();
+        for (const l of prev) map.set(l.name, l);
+        for (const l of parsed) map.set(l.name, l);
+        return Array.from(map.values());
+      });
+      setStatusMessage(`Loaded ${parsed.length} log file${parsed.length === 1 ? '' : 's'}.`);
+    } catch (err) {
+      setError(`Failed to read log file: ${(err as Error).message}`);
+    } finally {
+      setBusy(false);
+    }
+  }, []);
+
+  const removeRecoveryLog = useCallback((name: string) => {
+    setRecoveryLogs((prev) => prev.filter((l) => l.name !== name));
+  }, []);
+
+  const clearRecovery = useCallback(() => {
+    setRecoverySource(null);
+    setRecoveryScan(null);
+    setRecoveryPlan({ clear: false, dedup: false, relocate: false, spot: 0 });
+    setRecoveryLogs([]);
+  }, []);
+
+  const loadDemoForRecovery = useCallback(() => {
+    setError(null);
+    try {
+      const demo = createDemoRecoveryBundle();
+      const scan = inspectRecoverySave(demo.files);
+      setRecoverySource({ label: demo.label, files: demo.files, sharedConfig: null });
+      setRecoveryScan(scan);
+      setRecoveryPlan(createRecommendedRecoveryPlan(scan));
+      setRecoveryLogs(demo.logs);
+      setMode('recovery');
+      setStatusMessage('Loaded synthetic corrupted run demo for recovery testing.');
+    } catch (err) {
+      setError(`Failed to load recovery demo: ${(err as Error).message}`);
+    }
+  }, []);
+
+  const openEditorSaveInRecovery = useCallback(async () => {
+    if (!save) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const files = await exportNoitaSaveToFiles(save);
+      const scan = inspectRecoverySave(files);
+      setRecoverySource({ label: save.label, files, sharedConfig: null });
+      setRecoveryScan(scan);
+      setRecoveryPlan(createRecommendedRecoveryPlan(scan));
+      setMode('recovery');
+      setStatusMessage(`Scanned open save "${save.label}" in Recover run.`);
+    } catch (err) {
+      setError(`Cannot scan in Recover run: ${(err as Error).message}`);
+    } finally {
+      setBusy(false);
+    }
+  }, [save]);
+
+  const exportRecoveryZip = useCallback(async () => {
+    if (!recoverySource || !recoveryScan) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const patched = applyRecoveryPlan(recoverySource.files, recoveryScan, recoveryPlan);
+      const zipObj: Record<string, Uint8Array> = {};
+      for (const [rel, bytes] of patched.entries()) {
+        zipObj[`save00/${rel}`] = bytes;
+      }
+      const zipBytes = zipSync(zipObj, { level: 6 });
+      const copy = new Uint8Array(new ArrayBuffer(zipBytes.byteLength));
+      copy.set(zipBytes);
+      const blob = new Blob([copy], { type: 'application/zip' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'noita-recovery-save00.zip';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+      setStatusMessage(
+        `Exported verified recovery copy noita-recovery-save00.zip (${(zipBytes.byteLength / 1024).toFixed(1)} KB)`,
+      );
+    } catch (err) {
+      setError(`Recovery export failed: ${(err as Error).message}`);
+    } finally {
+      setBusy(false);
+    }
+  }, [recoverySource, recoveryScan, recoveryPlan]);
+
+  const exportRecoveryFolder = useCallback(async () => {
+    if (!recoverySource || !recoveryScan) return;
+    const showDir = (
+      window as unknown as {
+        showDirectoryPicker?: (opts?: { mode?: 'read' | 'readwrite' }) => Promise<FileSystemDirectoryHandle>;
+      }
+    ).showDirectoryPicker;
+    if (!showDir) {
+      setError('Direct folder export requires a Chromium-based browser; use Export ZIP instead.');
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const patched = applyRecoveryPlan(recoverySource.files, recoveryScan, recoveryPlan);
+      const rootDir = await showDir({ mode: 'readwrite' });
+      const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+      const wrapper = await rootDir.getDirectoryHandle(`noita-recovery-${stamp}`, { create: true });
+      const outDir = await wrapper.getDirectoryHandle('save00', { create: true });
+      for (const [rel, bytes] of patched.entries()) {
+        const parts = rel.split('/');
+        const fileName = parts.pop()!;
+        let cur = outDir;
+        for (const p of parts) {
+          cur = await cur.getDirectoryHandle(p, { create: true });
+        }
+        const fh = await cur.getFileHandle(fileName, { create: true });
+        const ws = await fh.createWritable();
+        const copy = new Uint8Array(new ArrayBuffer(bytes.byteLength));
+        copy.set(bytes);
+        await ws.write(copy);
+        await ws.close();
+      }
+      setStatusMessage(`Exported verified recovery copy into "${rootDir.name}/noita-recovery-${stamp}/save00/"`);
+    } catch (err) {
+      if ((err as { name?: string }).name !== 'AbortError') {
+        setError(`Recovery folder export failed: ${(err as Error).message}`);
+      }
+    } finally {
+      setBusy(false);
+    }
+  }, [recoverySource, recoveryScan, recoveryPlan]);
+
+  const openRecoveredInEditor = useCallback(async () => {
+    if (!recoverySource || !recoveryScan) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const patched = applyRecoveryPlan(recoverySource.files, recoveryScan, recoveryPlan);
+      const parsed = await parseNoitaSaveFromFiles(patched, `${recoverySource.label} (Recovered)`);
+      setSave(parsed);
+      setDirty(true);
+      setMode('editor');
+      setTab('overview');
+      setStatusMessage('Opened recovered save in Editor.');
+    } catch (err) {
+      setError(`Failed to open recovered save: ${(err as Error).message}`);
+    } finally {
+      setBusy(false);
+    }
+  }, [recoverySource, recoveryScan, recoveryPlan]);
 
   const mutateSave = useCallback((updater: (prev: NoitaSave) => NoitaSave) => {
     setSave((prev) => {
@@ -84,17 +305,67 @@ export function useNoitaWorkspace() {
   }, []);
 
   const loadFromFileList = useCallback(
-    async (files: FileList | File[], target: 'editor' | 'mergeA' | 'mergeB' = 'editor') => {
+    async (files: FileList | File[], target: LoadTarget = 'editor') => {
       setBusy(true);
       setError(null);
       try {
+        const arr = Array.from(files);
+        if (target === 'recovery') {
+          const onlyLogs =
+            arr.length > 0 &&
+            arr.every((f) => {
+              const low = f.name.toLowerCase();
+              return low === 'logger.txt' || low === 'ew_log.txt' || low.endsWith('.log') || low.endsWith('.txt');
+            });
+          if (onlyLogs) {
+            const parsedLogs: RecoveryLog[] = [];
+            for (const f of arr) {
+              parsedLogs.push(parseRecoveryLogBytes(f.name, new Uint8Array(await f.arrayBuffer())));
+            }
+            setRecoveryLogs((prev) => {
+              const map = new Map<string, RecoveryLog>();
+              for (const l of prev) map.set(l.name, l);
+              for (const l of parsedLogs) map.set(l.name, l);
+              return Array.from(map.values());
+            });
+            setStatusMessage(`Loaded ${parsedLogs.length} log file${parsedLogs.length === 1 ? '' : 's'}.`);
+            return;
+          }
+
+          const rawMap = new Map<string, Uint8Array>();
+          const extraLogs: RecoveryLog[] = [];
+          let label = 'save00';
+          if (arr.length === 1 && arr[0].name.toLowerCase().endsWith('.zip')) {
+            label = arr[0].name;
+            const unzipped = unzipSync(new Uint8Array(await arr[0].arrayBuffer()));
+            for (const [k, v] of Object.entries(unzipped)) rawMap.set(k, v);
+          } else {
+            label =
+              ((arr[0] as File & { webkitRelativePath?: string }).webkitRelativePath?.split('/')[0] ||
+                arr[0]?.name ||
+                'save00');
+            for (const f of arr) {
+              const rel = (f as File & { webkitRelativePath?: string }).webkitRelativePath || f.name;
+              const low = f.name.toLowerCase();
+              const bytes = new Uint8Array(await f.arrayBuffer());
+              if (low === 'logger.txt' || low === 'ew_log.txt') {
+                extraLogs.push(parseRecoveryLogBytes(f.name, bytes));
+              } else {
+                rawMap.set(rel, bytes);
+              }
+            }
+          }
+          loadRecoveryFromMap(rawMap, label, extraLogs);
+          return;
+        }
+
         const label =
-          files.length === 1
-            ? files[0].name
-            : ((files[0] as File & { webkitRelativePath?: string }).webkitRelativePath?.split(
+          arr.length === 1
+            ? arr[0].name
+            : ((arr[0] as File & { webkitRelativePath?: string }).webkitRelativePath?.split(
                 '/',
               )[0] || 'save00');
-        const parsed = await parseNoitaSaveFromFileList(files, label);
+        const parsed = await parseNoitaSaveFromFileList(arr, label);
         if (target === 'editor') {
           setSave(parsed);
           setDirty(false);
@@ -113,11 +384,11 @@ export function useNoitaWorkspace() {
         setBusy(false);
       }
     },
-    [],
+    [loadRecoveryFromMap],
   );
 
   const loadFromDirectoryPicker = useCallback(
-    async (target: 'editor' | 'mergeA' | 'mergeB' = 'editor') => {
+    async (target: LoadTarget = 'editor') => {
       const showDir = (
         window as unknown as { showDirectoryPicker?: () => Promise<FileSystemDirectoryHandle> }
       ).showDirectoryPicker;
@@ -147,6 +418,10 @@ export function useNoitaWorkspace() {
           }
         };
         await walk(dirHandle, dirHandle.name);
+        if (target === 'recovery') {
+          loadRecoveryFromMap(fileMap, dirHandle.name);
+          return;
+        }
         const parsed = await parseNoitaSaveFromFiles(fileMap, dirHandle.name);
         if (target === 'editor') {
           setSave(parsed);
@@ -168,7 +443,7 @@ export function useNoitaWorkspace() {
         setBusy(false);
       }
     },
-    [],
+    [loadRecoveryFromMap],
   );
 
   const loadFromZipBytes = useCallback(
@@ -319,6 +594,19 @@ export function useNoitaWorkspace() {
     downloadZip,
     exportToFolder,
     openMergedInEditor,
+    recoverySource,
+    recoveryScan,
+    recoveryPlan,
+    setRecoveryPlan,
+    recoveryLogs,
+    addRecoveryLogs,
+    removeRecoveryLog,
+    clearRecovery,
+    loadDemoForRecovery,
+    openEditorSaveInRecovery,
+    exportRecoveryZip,
+    exportRecoveryFolder,
+    openRecoveredInEditor,
   };
 }
 

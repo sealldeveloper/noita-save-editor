@@ -30,6 +30,13 @@ All parsing, encryption/decryption, compression, editing, merging, and ZIP/folde
   - **Mods (`mod_config.xml` & `mod_settings.bin`)**: Union preferring A or B, or A/B only.
 - Export the merged result directly as `save00-merged.zip`, write directly to a folder, or open it in the Editor for fine-tuning.
 
+### Run Recovery / Save Uncorruptor
+- **Surgical Continue-save repair** (ported from `noita-recovery`): inspects `player.xml`, `world_state.xml`, and v24 `world/` terrain chunks directly in the browser without modifying your original files.
+- **Targeted Entangled Worlds cleanup**: safely removes confirmed inactive serialized `ew_local_player_dead` death snapshots (only for living, normal players with no active revival flags) and deduplicates byte-identical adjacent EW `script_throw_item` callbacks on spells.
+- **Verified Holy Mountain relocation**: parses Noita v24 `.stream_info`, `area_*.bin`, `entities_*.bin`, and `.png_petri` chunks to locate verified open-air landings over two-pixel-thick temple brick shelves near `TEMPLE_ACTIVE_*` markers, renders a live 160×72 terrain preview, and shifts player + nearby attachment transforms while preserving fractional coordinates.
+- **Crash & EW log diagnostics**: optionally drop `logger.txt` / `ew_log.txt` (last 8 MiB scanned) to check world seed alignment and known crash/sync markers.
+- **Byte-exact passthrough**: edits only `player.xml` and/or `world_state.xml` using surgical text-range patches; all terrain, stats, persistent, mod, and binary files stay untouched.
+
 ---
 
 ## Artwork
@@ -57,6 +64,7 @@ src/
       mods.ts              <-- mod_config.xml
     saveArchive.ts         <-- Folder/ZIP import & export + synthetic demo save factory
     merger.ts              <-- Two-PC save merger engine
+    recovery/              <-- Save Uncorruptor / Run Recovery engine (v24 terrain, EW cleanup, logs)
     index.ts               <-- Single barrel export for all core APIs
   data/
     catalog.json           <-- Official Noita spells/perks/enemies/materials/flags/orbs catalog
@@ -79,6 +87,7 @@ src/
       ModsPanel.tsx
       RawFilesPanel.tsx
       MergerPanel.tsx
+      RecoveryPanel.tsx
       WandEditorCard.tsx
 ```
 
