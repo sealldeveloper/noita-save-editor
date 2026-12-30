@@ -1,6 +1,5 @@
 import { useRef, useState } from 'react';
 import { ArrowRight, Check, Copy, FileArchive, FolderOpen, Monitor } from 'lucide-react';
-import { Landscape, SaveBook } from './Artwork';
 import type { NoitaWorkspaceController } from '../../state/useNoitaWorkspace';
 
 async function collectFiles(transfer: DataTransfer) {
@@ -82,10 +81,7 @@ export function DropZone({
       onDrop={handleDrop}
     >
       {!compact && (
-        <>
-          <Landscape />
-          <SaveBook />
-        </>
+        <img className="chest" src="./treasure-chest.png" width="72" height="52" alt="" />
       )}
       {compact ? <h2>Save {source === 'mergeA' ? 'A' : 'B'}</h2> : <h1>Open a save</h1>}
       <p>

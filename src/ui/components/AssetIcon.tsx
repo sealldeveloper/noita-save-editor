@@ -1,5 +1,8 @@
 import { useState } from 'react';
+import { Shield, Skull, WandSparkles, Zap } from 'lucide-react';
 import { resolveSpriteUrl, type LocalSpritePack, type SpriteAssetKind } from '../../core';
+
+const fallbackIcons = { spell: Zap, perk: Shield, enemy: Skull, wand: WandSparkles };
 
 interface AssetIconProps {
   kind: SpriteAssetKind;
@@ -22,25 +25,12 @@ export function AssetIcon({
   const url = resolveSpriteUrl(kind, spritePath, localSprites, fallbackId);
 
   if (!url || failedUrl === url) {
+    const Icon = fallbackIcons[kind];
     return (
-      <span
+      <Icon
         aria-hidden="true"
-        style={{
-          display: 'inline-flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          width: size,
-          height: size,
-          borderRadius: 4,
-          background: 'var(--surface-2)',
-          border: '1px solid var(--border)',
-          fontSize: Math.max(9, Math.floor(size * 0.45)),
-          color: 'var(--muted)',
-          flexShrink: 0,
-        }}
-      >
-        {alt.slice(0, 1).toUpperCase()}
-      </span>
+        style={{ width: size, height: size, padding: 2, color: 'var(--muted)' }}
+      />
     );
   }
 

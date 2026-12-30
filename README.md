@@ -32,6 +32,10 @@ All parsing, encryption/decryption, compression, editing, merging, and ZIP/folde
 
 ---
 
+## Artwork
+
+The editor bundles unmodified Noita artwork by Nolla Games. The header and favicon use the [Steam game icon](https://shared.fastly.steamstatic.com/community_assets/images/apps/881100/fec1e7340fa24130e3199829c9a6ef92b38c3daf.ico), and the opening screen uses the [treasure chest sprite from the Noita Wiki](https://noita.wiki.gg/wiki/File:Object_Treasure_Chest.png). Controls and missing sprite placeholders use [Lucide icons](https://lucide.dev/).
+
 ## Architecture & UI Redesign Handoff Guide
 
 This repository cleanly separates the **save engine** from the **UI layer** so a UI-focused agent or developer can completely redesign the interface without touching any binary/XML/merge logic:
@@ -63,7 +67,6 @@ src/
     styles.css             <-- Theme & styles
     catalogItems.ts        <-- Unique selectable spell and perk IDs
     components/
-      Artwork.tsx
       CatalogPicker.tsx
       ExportActions.tsx
       DropZone.tsx

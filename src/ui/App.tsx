@@ -22,7 +22,6 @@ import {
   type NoitaWorkspaceController,
 } from '../state/useNoitaWorkspace';
 import type { NoitaSave } from '../core';
-import { Flask } from './components/Artwork';
 import { DropZone, Locations } from './components/DropZone';
 import { OverviewPanel } from './components/OverviewPanel';
 import { ProgressPanel, type ProgressSubTab } from './components/ProgressPanel';
@@ -52,7 +51,7 @@ function Header({ ws }: { ws: NoitaWorkspaceController }) {
     <header className="appbar">
       <div className="bar">
         <div className="brand">
-          <Flask />
+          <img src="./noita.ico" width="32" height="32" alt="" />
           Noita <span>Save Editor</span>
         </div>
         <nav className="modes" aria-label="Workspace">

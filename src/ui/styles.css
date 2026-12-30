@@ -403,10 +403,10 @@ dialog code {
   font-weight: 500;
   color: #c5c5cc;
 }
-.flask {
-  width: 26px;
-  height: 30px;
-  margin-right: 5px;
+.brand img,
+.chest {
+  image-rendering: pixelated;
+  flex: none;
 }
 .modes,
 .subtabs {
@@ -471,28 +471,15 @@ dialog code {
   margin: clamp(48px, 10vh, 130px) auto 64px;
 }
 .dropzone {
-  isolation: isolate;
-  position: relative;
-  overflow: hidden;
   text-align: center;
-  background: #201f29;
-  border: 1px solid #42404e;
+  background: var(--surface);
+  border: 1px solid var(--border);
   border-radius: 14px;
-  padding: 40px 20px 54px;
+  padding: 48px 20px 36px;
 }
-.landscape {
-  position: absolute;
-  z-index: -1;
-  left: 0;
-  bottom: 0;
-  width: 100%;
-  height: auto;
-  aspect-ratio: 5.75;
-}
-.book {
-  width: 116px;
+.chest {
   display: block;
-  margin: 0 auto 16px;
+  margin: 0 auto 20px;
 }
 .dropzone h1 {
   font-size: 30px;
@@ -509,13 +496,6 @@ dialog code {
   font-size: 14px;
   min-height: 42px;
   padding-inline: 18px;
-}
-.dropzone button:not(.primary, .link) {
-  background: #2d2c37;
-  border-color: #484653;
-}
-.dropzone button:not(.primary, .link):hover {
-  background: #393743;
 }
 .dropzone .row {
   gap: 12px;
@@ -1161,12 +1141,9 @@ tbody tr:hover {
   .dropzone {
     padding-inline: 12px;
   }
-  .landscape {
-    width: 128%;
-    left: -14%;
-  }
-  .book {
-    width: 100px;
+  .chest {
+    width: 54px;
+    height: 39px;
   }
   .dropzone button:not(.link) {
     padding-inline: 12px;
@@ -1351,7 +1328,7 @@ tbody tr:hover {
     font-size: 13px;
   }
   .dropzone:not(.compact) {
-    padding-block: 26px 40px;
+    padding-block: 32px 24px;
   }
   .path {
     margin-top: 4px;
@@ -1432,7 +1409,7 @@ tbody tr:hover {
   white-space: nowrap;
   overflow: hidden;
 }
-.picker .lucide {
+.picker .lucide:last-child {
   margin-left: auto;
   color: var(--muted);
 }
